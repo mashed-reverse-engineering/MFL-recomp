@@ -1,6 +1,7 @@
 // cluster-entries: fx_update_effects
 /* Installed cluster fx_update_effects (tools/cluster_install.py from output/cluster_pilot_md/fx_update_effects.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct CourseFx CourseFx; /* defined in clusters/cl_fx_course_specific_update.c */
 /*004075c0*/ extern int fx_update_all();
 /*00407db0*/ extern undefined __cdecl fx_arm_weapon_slots(undefined4 p0, undefined4 p1, undefined4 p2, undefined4 p3, undefined4 p4, undefined4 p5, undefined4 p6, undefined4 p7, undefined4 p8, undefined4 p9, undefined4 p10, undefined4 p11, undefined4 p12, undefined4 p13);
 /*00407e30*/ extern int fx_distance_check();
@@ -43,16 +44,7 @@ __declspec(naked) float10 explosion_spawn_fx_r(void *fx_obj)
     }
 }
 
-static int fx_course_specific_update_r(void *fx_obj);
-extern void fx_course_specific_update(void);
-__declspec(naked) int fx_course_specific_update_r(void *fx_obj)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call fx_course_specific_update
-        ret
-    }
-}
+extern void fx_course_specific_update_n(CourseFx *fx);
 
 /* fx_update_effects */
 
@@ -248,7 +240,7 @@ void fx_update_effects(void)
           fx_distance_check(fx_obj);
           fx_arm_weapon_slots((undefined4)frame.object_index,(undefined4)obj_ptr_copy,(undefined4)matrix,(undefined4)unitAxis,(undefined4)angle,(undefined4)center,(undefined4)matrix_00,(undefined4)transform,
                               render_arg_a,(undefined4)mat_b,(undefined4)mat_a,(undefined4)obj_matrix,(undefined4)pRVar11,render_arg_b);
-          fx_course_specific_update_r((void *)fx_obj);
+          fx_course_specific_update_n((CourseFx *)((void *)fx_obj));
           tmp_f = g_tick_seconds * fx_obj->timer_rate + fx_obj->timer;
           fx_obj->timer = tmp_f;
           if (*(float *)(fx_obj->cur + 0xc) < tmp_f) {

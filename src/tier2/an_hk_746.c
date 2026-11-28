@@ -1,4 +1,6 @@
 #include "mfl_tier2.h"
+typedef struct HudIconPanel HudIconPanel; /* defined in clusters/cl_hudpanel_set_icon_texture_per_part.c */
+typedef struct TimeTrialPanel TimeTrialPanel; /* defined in clusters/cl_time_trial_panel_times_update.c */
 /*0040fdc0*/ extern int race_get_phase();
 /*004d1500*/ extern struct RwFrame * RwFrameScale(struct RwFrame *p0, struct RwV3d *p1, enum RwOpCombineType p2);
 /*004d15a0*/ extern struct RwFrame * RwFrameTransform(struct RwFrame *p0, RwMatrix *p1, enum RwOpCombineType p2);
@@ -9,29 +11,9 @@
 /*00659ce0*/ extern char *g_load_659ce0;
 /*00659cf8*/ extern undefined4 g_game_659cf8;
 /*00659cfc*/ extern undefined4 g_game_659cfc;
-static int hudpanel_set_icon_texture_per_part_r(void *reg_eax);
-extern void hudpanel_set_icon_texture_per_part(void);
-__declspec(naked) int hudpanel_set_icon_texture_per_part_r(void *reg_eax)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call hudpanel_set_icon_texture_per_part
-        ret
-    }
-}
+extern void hudpanel_set_icon_texture_per_part_n(HudIconPanel *panel);
 
-static int time_trial_panel_times_update_r(void *reg_ebx);
-extern void time_trial_panel_times_update(void);
-__declspec(naked) int time_trial_panel_times_update_r(void *reg_ebx)
-{
-    __asm {
-        push ebx
-        mov ebx, dword ptr [esp + 8]
-        call time_trial_panel_times_update
-        pop ebx
-        ret
-    }
-}
+extern void time_trial_panel_times_update_n(TimeTrialPanel *panel);
 
 /* rwMATRIXTYPEMASK (3, orthonormal) | rwMATRIXINTERNALIDENTITY (0x20000) */
 #define MATRIX_FLAGS_ORTHONORMAL_IDENTITY (0x20003)
@@ -98,8 +80,8 @@ void hudpanel_load_indicator_update(void)
   RwFrameTransform((struct RwFrame *)g_load_659ce0,(RwMatrix *)&frame.matrix,rwCOMBINEREPLACE);
   RwFrameScale((struct RwFrame *)g_load_659ce0,(struct RwV3d *)&frame.scale,rwCOMBINEPRECONCAT);
   /* Refresh the HUD parts that read g_load_659b30 (inferred from the callee names). */
-  time_trial_panel_times_update_r((void *)&g_load_659b30);
-  hudpanel_set_icon_texture_per_part_r((void *)&g_load_659b30);
+  time_trial_panel_times_update_n((TimeTrialPanel *)((void *)&g_load_659b30));
+  hudpanel_set_icon_texture_per_part_n((HudIconPanel *)((void *)&g_load_659b30));
   return;
 }
 

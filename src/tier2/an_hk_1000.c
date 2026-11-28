@@ -1,4 +1,5 @@
 #include "mfl_tier2.h"
+typedef struct Rocket Rocket; /* defined in clusters/cl_rocket_explode.c */
 /*00422320*/ extern int vehicle_get_matrix_local();
 /*00437f50*/ extern int screen_shake_set();
 /*004681f0*/ extern int __cdecl rocket_hit_spawn_particle(void *p0, void *p1, undefined4 p2, void *p3);
@@ -14,16 +15,7 @@
 /*005df77c*/ extern undefined g_rocket_hit_5df77c;
 #define ROCKET_TRIGGER_TYPE (11) /* trigger record kind registered by weapon_rocket_update (see header comment) */
 #define ROCKET_HIT_PARTICLE_COUNT (10)
-static int rocket_explode_r(int reg_eax);
-extern void rocket_explode(void);
-__declspec(naked) int rocket_explode_r(int reg_eax)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call rocket_explode
-        ret
-    }
-}
+extern void rocket_explode_n(Rocket *rocket);
 
 /* rocket_hit_callback */
 
@@ -138,7 +130,7 @@ classify_target_hit:
   rocket->pos.y = hit.ray_end_y;
   hit.ray_end_z = hit.ray_start_z * k_f_0_5 + hit.ray_end_z;
   rocket->pos.z = hit.ray_end_z;
-  rocket_explode_r((int)rocket);
+  rocket_explode_n((Rocket *)((int)rocket));
   scratch_i = ROCKET_HIT_PARTICLE_COUNT;
   do {
     particle_emit_textured

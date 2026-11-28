@@ -1,4 +1,5 @@
 #include "mfl_tier2.h"
+typedef struct ScorePanelEntry ScorePanelEntry; /* defined in clusters/cl_score_panel_entry_update.c */
 /*0040ced0*/ extern int players_reached_target();
 /*0040cf10*/ extern int players_have_zero_points();
 /*0040cf40*/ extern int players_max_points();
@@ -22,16 +23,7 @@
 /*00658fd0*/ extern undefined4 g_score_panel_658fd0;
 #define SCORE_ENTRY_STRIDE (0x74)
 #define SCORE_ENTRY_ACTIVE_OFFSET (0x6c)
-static int score_panel_entry_update_r(int reg_eax);
-extern void score_panel_entry_update(void);
-__declspec(naked) int score_panel_entry_update_r(int reg_eax)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call score_panel_entry_update
-        ret
-    }
-}
+extern void score_panel_entry_update_n(ScorePanelEntry *entry);
 
 /*
  * score_panel_update: per-frame refresh of the score panel.
@@ -81,7 +73,7 @@ void score_panel_update(void)
   panel_entry = &g_score_panel_658df0;
   do {
     if (*(int *)(panel_entry + SCORE_ENTRY_ACTIVE_OFFSET) != 0) {
-      score_panel_entry_update_r(panel_entry);
+      score_panel_entry_update_n((ScorePanelEntry *)panel_entry);
     }
     panel_entry = panel_entry + SCORE_ENTRY_STRIDE;
   } while ((LONG_PTR)panel_entry < ((LONG_PTR)&g_score_panel_658fc0));

@@ -1,6 +1,7 @@
 // cluster-entries: rocket_update_launcher
 /* Installed cluster rocket_update_launcher (tools/cluster_install.py from output/cluster_pilot8/rocket_update_launcher.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct Rocket Rocket; /* defined in clusters/cl_rocket_explode.c */
 /*00408a80*/ extern int fx_object_get_matrix_ptr();
 /*00408aa0*/ extern int __cdecl fx_find_index_by_rwp_id(undefined4 p0, undefined4 p1);
 /*00422320*/ extern int vehicle_get_matrix_local();
@@ -46,8 +47,7 @@
 
 /* "per player: updates the launcher model on the car (inferred from weapon_rocket_update)" */
 
-static int rocket_explode_r(int p0);
-extern void rocket_explode(void);
+extern void rocket_explode_n(Rocket *rocket);
 static int rocket_fly_homing_r(int p0);
 extern void rocket_fly_homing(void);
 static int rocket_fly_straight_r(int p0);
@@ -125,16 +125,6 @@ LAB_004616d1:
   }
   weapon_find_targets_in_cone(slot,&launcher_ltm->pos,0x41000000,0x41f00000,target_filter);
   return;
-}
-
-/* rocket_explode_r: C -> original rocket_explode (registers eax) */
-__declspec(naked) int rocket_explode_r(int p0)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call rocket_explode
-        ret
-    }
 }
 
 /* rocket_fly_homing_r: C -> original rocket_fly_homing (registers esi) */

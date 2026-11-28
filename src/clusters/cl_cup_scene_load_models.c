@@ -1,6 +1,7 @@
 // cluster-entries: cup_scene_load_models
 /* Installed cluster cup_scene_load_models (tools/cluster_install.py from output/cluster_pilot_zx/cup_scene_load_models.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct CupSceneModel CupSceneModel; /* defined in clusters/cl_cup_scene_compute_bounds.c */
 /* DECLS-BEGIN */
 /* DECLS-END */
 /*00401f80*/ extern int __cdecl load_map_model(undefined4 p0);
@@ -27,8 +28,7 @@
  * g_cup_64cbe8, computes the bounds (cup_scene_compute_bounds, inferred), then
  * fills the clump slots of that entry. Takes no parameters, returns nothing.
  */
-static int cup_scene_compute_bounds_r(int * p0);
-extern void cup_scene_compute_bounds(void);
+extern void cup_scene_compute_bounds_n(CupSceneModel *model);
 void cup_scene_load_models(void)
 
 {
@@ -46,7 +46,7 @@ void cup_scene_load_models(void)
     entry[CUP_ENTRY_MODEL_ID_INDEX] = value;
     value = load_map_model(value);
     *entry = value;
-    cup_scene_compute_bounds_r(entry);
+    cup_scene_compute_bounds_n((CupSceneModel *)entry);
     dest = entry + CUP_ENTRY_CLUMP_A_INDEX;
     remaining = CUP_CLUMP_A_COUNT;
     /* clump slots A: CUP_CLUMP_A_COUNT results of clump_from_geometry_a (inferred) */
@@ -71,14 +71,3 @@ void cup_scene_load_models(void)
   return;
 }
 
-/* cup_scene_compute_bounds_r: C -> original cup_scene_compute_bounds (registers esi) */
-__declspec(naked) int cup_scene_compute_bounds_r(int * p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call cup_scene_compute_bounds
-        pop esi
-        ret
-    }
-}

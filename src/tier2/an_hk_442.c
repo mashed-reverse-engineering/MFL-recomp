@@ -1,32 +1,11 @@
 #include "mfl_tier2.h"
+typedef struct WeaponPickup WeaponPickup; /* defined in clusters/cl_weapon_pickup_slot_clear_b.c */
 /*006a29b8*/ extern undefined4 g_weapon_6a29b8;
 /*006a2a28*/ extern undefined g_weapon_6a2a28;
-static int weapon_pickup_slot_clear_a_r(int reg_esi);
-extern void weapon_pickup_slot_clear_a(void);
-__declspec(naked) int weapon_pickup_slot_clear_a_r(int reg_esi)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call weapon_pickup_slot_clear_a
-        pop esi
-        ret
-    }
-}
+extern void weapon_pickup_slot_clear_a_n(int);
 
-static int weapon_pickup_slot_clear_b_r(int reg_esi);
-extern void weapon_pickup_slot_clear_b(void);
+extern void weapon_pickup_slot_clear_b_n(WeaponPickup *slot);
 extern char g_explosion_queue[];
-__declspec(naked) int weapon_pickup_slot_clear_b_r(int reg_esi)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call weapon_pickup_slot_clear_b
-        pop esi
-        ret
-    }
-}
 
 #define PICKUP_SLOT_B_STRIDE (0x110)
 
@@ -47,13 +26,13 @@ void weapon_pickups_clear(void)
   /* first array: 0x1C-byte slots (7 dwords each) */
   pickup_slot = &g_weapon_6a29b8;
   do {
-    weapon_pickup_slot_clear_a_r(pickup_slot);
+    weapon_pickup_slot_clear_a_n(pickup_slot);
     pickup_slot = pickup_slot + 7;
   } while ((LONG_PTR)pickup_slot < ((LONG_PTR)&g_weapon_6a2a28));
   /* second array: strided entries up to the explosion queue */
   pickup_slot_b = &g_weapon_6a2a28;
   do {
-    weapon_pickup_slot_clear_b_r(pickup_slot_b);
+    weapon_pickup_slot_clear_b_n((WeaponPickup *)pickup_slot_b);
     pickup_slot_b = pickup_slot_b + PICKUP_SLOT_B_STRIDE;
   } while ((LONG_PTR)pickup_slot_b < ((LONG_PTR)&g_explosion_queue));
   return;

@@ -1,6 +1,7 @@
 // cluster-entries: weapon_rocket_update
 /* Installed cluster weapon_rocket_update (tools/cluster_install.py from output/cluster_pilot_uc3/weapon_rocket_update.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct Rocket Rocket; /* defined in clusters/cl_rocket_explode.c */
 /*00460a40*/ extern undefined __cdecl weapon_rocket_spin_update(undefined4 p0);
 /*00461370*/ extern int rocket_hit_callback();
 /*00467ea0*/ extern int weapon_get_rw_801b14();
@@ -34,8 +35,7 @@
 
 /* weapon_rocket_update */
 
-static int rocket_explode_r(void * p0);
-extern void rocket_explode(void);
+extern void rocket_explode_n(Rocket *rocket);
 static int rocket_fly_homing_r(void * p0);
 extern void rocket_fly_homing(void);
 static int rocket_fly_straight_r(void * p0);
@@ -145,7 +145,7 @@ void weapon_rocket_update(void)
           if (rnd_or_result != 0) {
             rnd_or_result = rocket_surface_hit_test((undefined4)frame2.hit_buf,(undefined4)&frame.sphere_x);
             if (rnd_or_result == 0) {
-              rocket_explode_r((void *)rocket);
+              rocket_explode_n((Rocket *)((void *)rocket));
             }
           }
         }
@@ -188,22 +188,12 @@ void weapon_rocket_update(void)
         launcher_cursor = frame.launcher_saved;
       }
       else {
-        rocket_explode_r((void *)rocket);
+        rocket_explode_n((Rocket *)((void *)rocket));
       }
     }
     rocket_cursor = rocket_prev;
   } while (rocket_prev != (int *)&g_weapon_rocket_6a5e24);
   return;
-}
-
-/* rocket_explode_r: C -> original rocket_explode (registers eax) */
-__declspec(naked) int rocket_explode_r(void * p0)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call rocket_explode
-        ret
-    }
 }
 
 /* rocket_fly_homing_r: C -> original rocket_fly_homing (registers esi) */

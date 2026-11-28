@@ -1,4 +1,5 @@
 #include "mfl_tier2.h"
+typedef struct PowerupBody PowerupBody; /* defined in clusters/cl_powerup_move_and_spin.c */
 /*00434bb0*/ extern int get_event_type();
 /*00437f30*/ extern int ui_get_car_69d2d8();
 /*00463310*/ extern int weapon_effects_any_active();
@@ -25,18 +26,7 @@
 /*006a93d0*/ extern undefined4 g_powerup_count;
 /*007ef7f4*/ extern float g_tick_seconds;
 extern double sin(double);
-static int powerup_move_and_spin_r(int * reg_edi);
-extern void powerup_move_and_spin(void);
-__declspec(naked) int powerup_move_and_spin_r(int * reg_edi)
-{
-    __asm {
-        push edi
-        mov edi, dword ptr [esp + 8]
-        call powerup_move_and_spin
-        pop edi
-        ret
-    }
-}
+extern void powerup_move_and_spin_n(PowerupBody *powerup);
 
 #define MIN_F(a, b) (((a) <= (b)) ? (a) : (b))
 
@@ -127,7 +117,7 @@ void powerups_update(void)
           size_a[0] = g_powerups_update_5df830 * t;
           size_a[1] = g_powerups_update_5df834 * t;
         }
-        powerup_move_and_spin_r((int *)p);
+        powerup_move_and_spin_n((PowerupBody *)((int *)p));
         particles_set_color((char *)&g_powerup_60dac0 + p->type * 4);
         particles_set_position((char *)parent + 0x40);
         particles_set_size(size_a);

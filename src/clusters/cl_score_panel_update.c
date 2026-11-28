@@ -1,6 +1,7 @@
 // cluster-entries: score_panel_update
 /* Installed cluster score_panel_update (tools/cluster_install.py from output/cluster_pilot_zx/score_panel_update.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct ScorePanelEntry ScorePanelEntry; /* defined in clusters/cl_score_panel_entry_update.c */
 /* DECLS-BEGIN */
 /* DECLS-END */
 /*0040ced0*/ extern int players_reached_target();
@@ -36,8 +37,7 @@
  * its active field set, and finally increments the frame counter g_score_panel_658fd0.
  */
 
-static int score_panel_entry_update_r(int p0);
-extern void score_panel_entry_update(void);
+extern void score_panel_entry_update_n(ScorePanelEntry *entry);
 void score_panel_update(void)
 
 {
@@ -77,7 +77,7 @@ void score_panel_update(void)
   panel_entry = &g_score_panel_658df0;
   do {
     if (*(int *)(panel_entry + SCORE_ENTRY_ACTIVE_OFFSET) != 0) {
-      score_panel_entry_update_r(panel_entry);
+      score_panel_entry_update_n((ScorePanelEntry *)panel_entry);
     }
     panel_entry = panel_entry + SCORE_ENTRY_STRIDE;
   } while ((LONG_PTR)panel_entry < ((LONG_PTR)&g_score_panel_658fc0));
@@ -85,12 +85,3 @@ void score_panel_update(void)
   return;
 }
 
-/* score_panel_entry_update_r: C -> original score_panel_entry_update (registers eax) */
-__declspec(naked) int score_panel_entry_update_r(int p0)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call score_panel_entry_update
-        ret
-    }
-}

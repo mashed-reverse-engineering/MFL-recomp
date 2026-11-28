@@ -1,6 +1,7 @@
 // cluster-entries: kc_panel_update
 /* Installed cluster kc_panel_update (tools/cluster_install.py from output/cluster_pilot_zx/kc_panel_update.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct KcPanelEntry KcPanelEntry; /* defined in clusters/cl_kc_panel_entry_update.c */
 /* DECLS-BEGIN */
 /* DECLS-END */
 /*0040cad0*/ extern int players_get_points();
@@ -30,8 +31,7 @@
    g_kc_659340 whose flag (KC_ENTRY_FLAG_OFFSET) is non-zero. Finally bumps the int at
    g_kc_659790 (inferred: a counter, stored just past the end of the entry array).
    No parameters, no return value. */
-static int kc_panel_entry_update_r(int p0);
-extern void kc_panel_entry_update(void);
+extern void kc_panel_entry_update_n(KcPanelEntry *entry);
 void kc_panel_update(void)
 
 {
@@ -47,7 +47,7 @@ void kc_panel_update(void)
   entry = &g_kc_659340;
   do {
     if (*(int *)(entry + KC_ENTRY_FLAG_OFFSET) != 0) {
-      kc_panel_entry_update_r(entry);
+      kc_panel_entry_update_n((KcPanelEntry *)entry);
     }
     entry = entry + KC_ENTRY_STRIDE;
   } while ((LONG_PTR)entry < ((LONG_PTR)&g_kc_659790));
@@ -55,14 +55,3 @@ void kc_panel_update(void)
   return;
 }
 
-/* kc_panel_entry_update_r: C -> original kc_panel_entry_update (registers esi) */
-__declspec(naked) int kc_panel_entry_update_r(int p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call kc_panel_entry_update
-        pop esi
-        ret
-    }
-}

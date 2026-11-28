@@ -1,6 +1,7 @@
 // cluster-entries: vehicle_render
 /* Installed cluster vehicle_render (tools/cluster_install.py from output/cluster_pilot_uc3/vehicle_render.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct VehicleLightView VehicleLightView; /* defined in clusters/cl_vehicle_headlight_particle_add.c */
 typedef struct RpWorld RpWorld;
 typedef struct RwFrame RwFrame;
 typedef struct RpClump RpClump;
@@ -42,8 +43,7 @@ static void vehicle_shadow_camera_render_setup_r(VehicleRecord * p0);
 extern void vehicle_shadow_camera_render_setup(void);
 static void vehicle_exhaust_flame_particle_add_r(VehicleRecord * p0, RwCamera * p1);
 extern void vehicle_exhaust_flame_particle_add(void);
-static void vehicle_headlight_particle_add_r(VehicleRecord * p0);
-extern void vehicle_headlight_particle_add(void);
+extern void vehicle_headlight_particle_add_n(VehicleLightView *vehicle);
 void vehicle_render(int vehicle_index, RwCamera *camera)
 {
   VehicleRecord *vehicle;
@@ -85,7 +85,7 @@ void vehicle_render(int vehicle_index, RwCamera *camera)
     vehicle_exhaust_flame_particle_add_r(vehicle, camera);
   }
   if (g_particles_607620 != 0) {
-    vehicle_headlight_particle_add_r(vehicle);
+    vehicle_headlight_particle_add_n((VehicleLightView *)vehicle);
   }
   RpWorldAddCamera(course_get_rpworld(), camera);
   RwCameraBeginUpdate(camera);
@@ -162,14 +162,3 @@ __declspec(naked) void vehicle_exhaust_flame_particle_add_r(VehicleRecord * p0, 
     }
 }
 
-/* vehicle_headlight_particle_add_r: C -> original vehicle_headlight_particle_add (registers edi) */
-__declspec(naked) void vehicle_headlight_particle_add_r(VehicleRecord * p0)
-{
-    __asm {
-        push edi
-        mov edi, dword ptr [esp + 8]
-        call vehicle_headlight_particle_add
-        pop edi
-        ret
-    }
-}

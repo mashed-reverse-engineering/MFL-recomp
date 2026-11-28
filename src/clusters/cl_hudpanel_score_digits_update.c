@@ -1,6 +1,8 @@
 // cluster-entries: hudpanel_score_digits_update
 /* Installed cluster hudpanel_score_digits_update (tools/cluster_install.py from output/cluster_pilot_zx/hudpanel_score_digits_update.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct ScorePanel ScorePanel; /* defined in clusters/cl_ai_counters_snapshot.c */
+typedef struct StopclockPanel StopclockPanel; /* defined in clusters/cl_stopclock_set_digit_count.c */
 /* DECLS-BEGIN */
 /* DECLS-END */
 /*00434bb0*/ extern int get_event_type();
@@ -31,10 +33,8 @@
  * Refreshes the digit counter, places the panel at (0.48, 0.35) on the stopclock panel frame (g_ai_659b04 holds clump->frame), then sets the
  * bar's X scale from the g_race_update_659b0c ratio and applies it to the frame at +4 of
  * g_race_update_659ac8. No parameters, no return value. */
-static int ai_counters_snapshot_r(int p0);
-extern void ai_counters_snapshot(void);
-static int stopclock_set_digit_count_r(int p0);
-extern void stopclock_set_digit_count(void);
+extern void ai_counters_snapshot_n(ScorePanel *panel);
+extern void stopclock_set_digit_count_n(StopclockPanel *panel);
 void hudpanel_score_digits_update(void)
 
 {
@@ -52,10 +52,10 @@ void hudpanel_score_digits_update(void)
   event_type = get_event_type();
   /* The training event (EVENT_TRAINING) sets the digit count with stopclock_set_digit_count; every other event uses ai_counters_snapshot. */
   if (event_type == EVENT_TRAINING) {
-    stopclock_set_digit_count_r(&g_hudpanel_659ac0);
+    stopclock_set_digit_count_n((StopclockPanel *)(&g_hudpanel_659ac0));
   }
   else {
-    ai_counters_snapshot_r(&g_hudpanel_659ac0);
+    ai_counters_snapshot_n((ScorePanel *)(&g_hudpanel_659ac0));
   }
   /* Build an identity matrix, move it to panel_offset, and attach it to the stopclock panel frame (g_ai_659b04). */
   panel_matrix.flags = panel_matrix.flags | MATRIX_FLAGS_IDENTITY;
@@ -106,26 +106,3 @@ void hudpanel_score_digits_update(void)
   return;
 }
 
-/* ai_counters_snapshot_r: C -> original ai_counters_snapshot (registers edi) */
-__declspec(naked) int ai_counters_snapshot_r(int p0)
-{
-    __asm {
-        push edi
-        mov edi, dword ptr [esp + 8]
-        call ai_counters_snapshot
-        pop edi
-        ret
-    }
-}
-
-/* stopclock_set_digit_count_r: C -> original stopclock_set_digit_count (registers esi) */
-__declspec(naked) int stopclock_set_digit_count_r(int p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call stopclock_set_digit_count
-        pop esi
-        ret
-    }
-}

@@ -1,6 +1,7 @@
 // cluster-entries: hudpanel_markers_update_active
 /* Installed cluster hudpanel_markers_update_active (tools/cluster_install.py from output/cluster_pilot_zx/hudpanel_markers_update_active.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct HudMarker HudMarker; /* defined in clusters/cl_hudpanel_marker_place.c */
 /* DECLS-BEGIN */
 /* DECLS-END */
 /*0041be50*/ extern int hudpanel_particles_flush(void);
@@ -24,8 +25,7 @@ extern char g_load_6586e8[];
 
 static int hudpanel_cursor_update_r(float * p0);
 extern void hudpanel_cursor_update(void);
-static int hudpanel_marker_place_r(void * p0);
-extern void hudpanel_marker_place(void);
+extern void hudpanel_marker_place_n(HudMarker *marker);
 void hudpanel_markers_update_active(void)
 
 {
@@ -51,7 +51,7 @@ void hudpanel_markers_update_active(void)
     /* Marker pass: place each entry in the table at g_hudpanel_658450, up to g_hudpanel_6584f8. */
     entry = g_hudpanel_658450;
     do {
-      hudpanel_marker_place_r((void *)entry);
+      hudpanel_marker_place_n((HudMarker *)((void *)entry));
       entry = entry + MARKER_ENTRY_STRIDE;
     } while ((int)entry < ((int)&g_hudpanel_6584f8));
   }
@@ -70,12 +70,3 @@ __declspec(naked) int hudpanel_cursor_update_r(float * p0)
     }
 }
 
-/* hudpanel_marker_place_r: C -> original hudpanel_marker_place (registers eax) */
-__declspec(naked) int hudpanel_marker_place_r(void * p0)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call hudpanel_marker_place
-        ret
-    }
-}

@@ -125,9 +125,17 @@ def patch_fs(va, size):
 
 def words(cls): return 2 if cls in ("d", "ll") else 1
 
+def relay(obj, lay):
+    """offsets from the length our_code really returns: it appends the harness' own X_n shims (core.n_shim, a caller whose X_r adapter tools/adapter_inline.py
+    removed) behind the function, and layout() only counts the function, so the next member overwrote the shim (G-C4 2026-11-28).  Same offsets without a shim"""
+    addr = {n: OURS + o for n, (o, _) in lay.items()}; out = {}; pos = 0
+    for n, (o, _) in lay.items():
+        s = len(core.our_code(obj, n, OURS + o, addr, bytearray(), {})[0]); out[n] = (pos, s); pos = (pos + s + 15) & ~15
+    return out
+
 class Cluster:
     def __init__(c, spec, obj, srcdefs):
-        tb = T(); c.spec = spec; names = spec["entries"]; c.lay = layout(obj, names)
+        tb = T(); c.spec = spec; names = spec["entries"]; c.lay = relay(obj, layout(obj, names))
         addr = {n: OURS + o for n, (o, _) in c.lay.items()}; lits = bytearray(); lit_at = {}; blob = bytearray(max(o + s for o, s in c.lay.values()))
         for n, (o, s) in c.lay.items():
             code, _ = core.our_code(obj, n, OURS + o, addr, lits, lit_at); blob[o:o + len(code)] = code

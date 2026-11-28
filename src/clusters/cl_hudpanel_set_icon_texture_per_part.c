@@ -1,6 +1,7 @@
 // cluster-entries: hudpanel_set_icon_texture_per_part hudpanel_load_indicator_update
 /* Installed cluster hudpanel_set_icon_texture_per_part (tools/cluster_install.py from output/cluster_pilot7/hudpanel_set_icon_texture_per_part.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct TimeTrialPanel TimeTrialPanel; /* defined in clusters/cl_time_trial_panel_times_update.c */
 /*00659b18*/ extern undefined g_game_659b18;
 /*0040fdc0*/ extern int race_get_phase();
 /*004d1500*/ extern struct RwFrame * RwFrameScale(struct RwFrame *p0, struct RwV3d *p1, enum RwOpCombineType p2);
@@ -27,8 +28,7 @@ typedef struct HudIconPanel {
     int icon_index;         /* 0x1b4 */
     int icon_cached;        /* 0x1b8: last applied icon_index */
 } HudIconPanel;
-static int time_trial_panel_times_update_r(int p0);
-extern void time_trial_panel_times_update(void);
+extern void time_trial_panel_times_update_n(TimeTrialPanel *panel);
 /* panel = HUD panel record whose 12 part material pointers (offsets 0x108..0x12c and 0x174, 0x178) get colour table entry [icon_index] (offset 0x1b4; 0x1b8 caches the last one). */
 void hudpanel_set_icon_texture_per_part_n(HudIconPanel *panel)
 
@@ -120,21 +120,9 @@ void hudpanel_load_indicator_update(void)
   }
   RwFrameTransform(g_load_659ce0,&frame.matrix,rwCOMBINEREPLACE);
   RwFrameScale(g_load_659ce0,&frame.scale,rwCOMBINEPRECONCAT);
-  time_trial_panel_times_update_r(&g_load_659b30);
+  time_trial_panel_times_update_n((TimeTrialPanel *)(&g_load_659b30));
   hudpanel_set_icon_texture_per_part_n(&g_load_659b30);
   return;
-}
-
-/* time_trial_panel_times_update_r: C -> original time_trial_panel_times_update (registers ebx) */
-__declspec(naked) int time_trial_panel_times_update_r(int p0)
-{
-    __asm {
-        push ebx
-        mov ebx, dword ptr [esp + 8]
-        call time_trial_panel_times_update
-        pop ebx
-        ret
-    }
 }
 
 /* entry thunk at the original address of hudpanel_set_icon_texture_per_part: register inputs (eax) -> natural C hudpanel_set_icon_texture_per_part_n; ret 0 */

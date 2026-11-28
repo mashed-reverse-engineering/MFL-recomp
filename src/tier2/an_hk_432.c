@@ -1,4 +1,5 @@
 #include "mfl_tier2.h"
+typedef struct KcPanelEntry KcPanelEntry; /* defined in clusters/cl_kc_panel_entry_update.c */
 /*0040cad0*/ extern int players_get_points();
 /*0040ced0*/ extern int players_reached_target();
 /*0040cf10*/ extern int players_have_zero_points();
@@ -11,22 +12,11 @@
 /*00659328*/ extern undefined g_kc_panel_659328;
 /*00659340*/ extern undefined g_kc_659340;
 /*00659790*/ extern undefined4 g_kc_659790;
-static int kc_panel_entry_update_r(int reg_esi);
-extern void kc_panel_entry_update(void);
+extern void kc_panel_entry_update_n(KcPanelEntry *entry);
 
 #define KC_ENTRY_STRIDE (0x114)
 #define KC_ENTRY_FLAG_OFFSET (0x110)
 
-__declspec(naked) int kc_panel_entry_update_r(int reg_esi)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call kc_panel_entry_update
-        pop esi
-        ret
-    }
-}
 
 /* kc_panel_update */
 
@@ -53,7 +43,7 @@ void kc_panel_update(void)
   entry = &g_kc_659340;
   do {
     if (*(int *)(entry + KC_ENTRY_FLAG_OFFSET) != 0) {
-      kc_panel_entry_update_r(entry);
+      kc_panel_entry_update_n((KcPanelEntry *)entry);
     }
     entry = entry + KC_ENTRY_STRIDE;
   } while ((LONG_PTR)entry < ((LONG_PTR)&g_kc_659790));

@@ -1,11 +1,11 @@
 #include "mfl_tier2.h"
+typedef struct CupSceneModel CupSceneModel; /* defined in clusters/cl_cup_scene_compute_bounds.c */
 /*00401f80*/ extern int __cdecl load_map_model(undefined4 p0);
 /*00402b90*/ extern int clump_from_geometry_a();
 /*00402ee0*/ extern int clump_from_geometry_b();
 /*005dd380*/ extern undefined4 g_cup_scene_5dd380;
 /*0064cbe8*/ extern undefined4 g_cup_64cbe8;
-static int cup_scene_compute_bounds_r(int * entry);
-extern void cup_scene_compute_bounds(void);
+extern void cup_scene_compute_bounds_n(CupSceneModel *model);
 #define CUP_SCENE_TABLE_BYTES (0x7c)
 #define CUP_SCENE_ENTRY_DWORDS (0x1a)
 #define CUP_ENTRY_MODEL_ID_INDEX (0xe)
@@ -13,16 +13,6 @@ extern void cup_scene_compute_bounds(void);
 #define CUP_ENTRY_CLUMP_B_INDEX (0x14)
 #define CUP_CLUMP_A_COUNT (4)
 #define CUP_CLUMP_B_COUNT (6)
-__declspec(naked) int cup_scene_compute_bounds_r(int * entry)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call cup_scene_compute_bounds
-        pop esi
-        ret
-    }
-}
 
 /* cup_scene_load_models */
 
@@ -52,7 +42,7 @@ void cup_scene_load_models(void)
     entry[CUP_ENTRY_MODEL_ID_INDEX] = value;
     value = load_map_model(value);
     *entry = value;
-    cup_scene_compute_bounds_r(entry);
+    cup_scene_compute_bounds_n((CupSceneModel *)entry);
     dest = entry + CUP_ENTRY_CLUMP_A_INDEX;
     remaining = CUP_CLUMP_A_COUNT;
     /* clump slots A: CUP_CLUMP_A_COUNT results of clump_from_geometry_a (inferred) */

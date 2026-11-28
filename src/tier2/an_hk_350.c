@@ -1,4 +1,6 @@
 #include "mfl_tier2.h"
+typedef struct ScorePanel ScorePanel; /* defined in clusters/cl_ai_counters_snapshot.c */
+typedef struct StopclockPanel StopclockPanel; /* defined in clusters/cl_stopclock_set_digit_count.c */
 /*00434bb0*/ extern int get_event_type();
 /*004d1500*/ extern struct RwFrame * RwFrameScale(struct RwFrame *p0, struct RwV3d *p1, enum RwOpCombineType p2);
 /*004d15a0*/ extern struct RwFrame * RwFrameTransform(struct RwFrame *p0, RwMatrix *p1, enum RwOpCombineType p2);
@@ -17,31 +19,9 @@
 #define MATRIX_FLAGS_IDENTITY (0x20003) /* inferred: RwMatrix flags, the matrix is rebuilt as identity below */
 #define TICK_BLINK_MASK (0x10) /* bit of g_tick_number that makes the bar flicker */
 
-static int ai_counters_snapshot_r(int reg_edi);
-extern void ai_counters_snapshot(void);
-__declspec(naked) int ai_counters_snapshot_r(int reg_edi)
-{
-    __asm {
-        push edi
-        mov edi, dword ptr [esp + 8]
-        call ai_counters_snapshot
-        pop edi
-        ret
-    }
-}
+extern void ai_counters_snapshot_n(ScorePanel *panel);
 
-static int stopclock_set_digit_count_r(int reg_esi);
-extern void stopclock_set_digit_count(void);
-__declspec(naked) int stopclock_set_digit_count_r(int reg_esi)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call stopclock_set_digit_count
-        pop esi
-        ret
-    }
-}
+extern void stopclock_set_digit_count_n(StopclockPanel *panel);
 
 /* hudpanel_score_digits_update */
 
@@ -68,10 +48,10 @@ void hudpanel_score_digits_update(void)
   event_type = get_event_type();
   /* Stopclock event drives the digit count; any other event uses the AI counters snapshot. */
   if (event_type == EVENT_TRAINING) {
-    stopclock_set_digit_count_r(&g_hudpanel_659ac0);
+    stopclock_set_digit_count_n((StopclockPanel *)(&g_hudpanel_659ac0));
   }
   else {
-    ai_counters_snapshot_r(&g_hudpanel_659ac0);
+    ai_counters_snapshot_n((ScorePanel *)(&g_hudpanel_659ac0));
   }
   /* Build an identity matrix, move it to panel_offset, and attach it to the stopclock panel frame (g_ai_659b04). */
   panel_matrix.flags = panel_matrix.flags | MATRIX_FLAGS_IDENTITY;

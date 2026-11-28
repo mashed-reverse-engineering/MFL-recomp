@@ -1,6 +1,7 @@
 // cluster-entries: hudpanel_load_assets_0041d0e0
 /* Installed cluster hudpanel_load_assets_0041d0e0 (tools/cluster_install.py from output/cluster_pilot_pg/hudpanel_load_assets_0041d0e0.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+typedef struct HudPanelSlot HudPanelSlot; /* defined in clusters/cl_hudpanel_slot_init.c */
 /*0040d0d0*/ extern void *__cdecl find_texture_dict_b(const char *name);
 /*0041d070*/ extern void __cdecl load_smoke_texture(void);
 /*0042f780*/ extern void *__cdecl clump_load_by_name(const char *name, int unused_a, int unused_b);
@@ -47,8 +48,7 @@ extern void *g_load_658b2c;
 /* Loads the weapon HUD assets: the shockwave / crosshair textures, the exocet missile clump (cloned once per missile record,
    each clone with its own frame), the airstrike texture dictionary, one "target" clump per target record, resets the HUD panel
    slots and finally loads the smoke texture. */
-static void hudpanel_slot_init_r(void * p0);
-extern void hudpanel_slot_init(void);
+extern void hudpanel_slot_init_n(HudPanelSlot *slot);
 static void hudpanel_slot_reset_r(void * p0);
 extern void hudpanel_slot_reset(void);
 static void hudpanel_slot_attach_clump_r(void * p0, void * p1, int p2);
@@ -78,24 +78,12 @@ void hudpanel_load_assets_0041d0e0(void)
         g_load_6582c0[i].index = i;
     }
     for (i = 0; i < HUDPANEL_SLOT_COUNT; i++) {
-        hudpanel_slot_init_r(&g_hudpanel_658538[i]);
+        hudpanel_slot_init_n((HudPanelSlot *)(&g_hudpanel_658538[i]));
         hudpanel_slot_reset_r(&g_hudpanel_658538[i]);
         g_hudpanel_658538[i].index = i;
         g_hudpanel_658538[i].missile = &g_load_6582c0[i];
     }
     load_smoke_texture();
-}
-
-/* hudpanel_slot_init_r: C -> original hudpanel_slot_init (registers esi) */
-__declspec(naked) void hudpanel_slot_init_r(void * p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call hudpanel_slot_init
-        pop esi
-        ret
-    }
 }
 
 /* hudpanel_slot_reset_r: C -> original hudpanel_slot_reset (registers eax) */
