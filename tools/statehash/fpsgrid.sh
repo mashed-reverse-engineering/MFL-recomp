@@ -1,11 +1,12 @@
 #!/bin/bash
-# fpsgrid.sh <t1|t2|t3|t3c|t3c2|t3i>: plan_fps_2026-11-28_v2.md section 3 (lane FPS2-H W17).  State hash runs of a MFL_FIX_FIXED_STEP harness link on
+# fpsgrid.sh <t1|t2|t3|t3c|t3c2|t3i|t3k|t2k>: plan_fps_2026-11-28_v2.md section 3 (lane FPS2-H W17).  State hash runs of a MFL_FIX_FIXED_STEP harness link on
 # other frame grids (d3d9.c vgrid), compared with the 1/60 s control by g_tick_number (statecmp --tick); fpsjudge.py prints PASS / FAIL per test.
 #   t1   control pair, 1/60 s grid (vsnap=3 16667 us)          t2  1/30 s (2 steps per frame)       t3  1/120 s (0 / 1 step per frame)
 #   t3c  16668/1000000 s (clock control, FPS4 W17: every clock value and frame delta differs (50004 vs 50001 timer ticks per frame) but the step
 #        carry grows 4 ticks a frame, a slip needs 6250 frames in one phase (FR caps at 2500): exactly 1 step per frame; fpsjudge REFUSES it otherwise.
 #        The old 1001/60000 (59.94 Hz) slipped ~500 frames into a phase)      t3c2  100/5940 s (59.4 Hz: a 2-step frame every ~100 frames)
 #   t3k  t3 on course 11 (arctic snow draws the sim RNG in render; fs1 render bracket)    t3c also runs fg_t1a (accel-only 1/60 s = clock control)
+#   t2k  t2 on course 11 (2 steps per frame: measures FPS14 blocker 4, the render RpRandom draws following the frame rate)
 #   t3i  1/60 and 1/120 s again with the tap script (a brake tap held for ONE frame, at 1/120 s the frame without a step; a fire press)
 # Every run: course 0, AI opponents, player 0 on the keyboard keyed by tick (d3d9.c tkey: accelerate + a left / right pattern from race start;
 # the same input per step at every grid), DRIVE=2048 (no harness input, fly-over to its end), ALOCK=1 SNDPIN=1 STEP_US=0 VSNAP=3 NOLIMIT=0 FRAMED=1.
@@ -33,7 +34,8 @@ case $1 in
   t3c)  ctl; one $DA 16668/1000000 fg_t3c $FR ;;
   t3c2) ctl; one $DA 100/5940 fg_t3c2 $FR ;;
   t3k)  one $DR "" fg_t1k $FR 11; one $DR 1/120 fg_t3k $((FR * 2)) 11 ;;      # course 11 (arctic: render draws RpRandom, fs1 item 4)
+  t2k)  one $DR "" fg_t1k $FR 11; one $DR 1/30 fg_t2k $((FR / 2)) 11 ;;      # course 11 at 1/30 s (FPS14 blocker 4)
   t3i)  one $TP "" fg_t1i $FR; one $TP 1/120 fg_t3i $((FR * 2)) ;;
-  *) echo "usage: fpsgrid.sh t1|t2|t3|t3c|t3c2|t3i|t3k"; exit 2 ;;
+  *) echo "usage: fpsgrid.sh t1|t2|t3|t3c|t3c2|t3i|t3k|t2k"; exit 2 ;;
 esac
 python3 "$T/fpsjudge.py" "$W/runs" $1

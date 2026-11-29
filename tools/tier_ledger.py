@@ -2,12 +2,13 @@
 """tier_ledger.py: one line per replaced function with the evidence behind it (idea from REA's obligation ledgers: a claim closes only with a verifier of comparable authority).
 output/tier_ledger.csv: name, va, tier (hand / bridge / tier1 / agent / tier2), evidence list.
 Evidence tokens: bytes (byte identical, relocation checked by overlay.py), manifest-<status>, shadow-OK / shadow-DIFF / shadow-CALLED / shadow-never (output/shadow_t2.txt, tier 2 only),
-authority (bytes-reloc > diffemu > shadow > static > none) is the strongest evidence that is still valid; src_hash = sha1 of the definition, hdr_hash = ghidra_types.h copies + output/decls.h, harness_hash = diffemu tool files;
+authority (bytes-reloc > diffemu > shadow > static > none) is the strongest evidence that is still valid; src_hash = sha1 of the definition (cluster entries: of the whole src/clusters file that ships them, owner from diffemu.index()), hdr_hash = ghidra_types.h copies + output/decls.h, harness_hash = diffemu tool files;
 evidence recorded for another src_hash (output/ledger_state.csv) is STALE and the row drops to static; FAIL / DIFF / INCONCLUSIVE / unknown never count.  validated (tier 2) = diffemu EQUAL >= 20 cases, both coverages >= 0.8, shadow OK; or shadow CALLED + a passed infra/milestone gate.
 --retag writes `/* TIER2: ... */` above each tier 2 function (a drift warning is printed otherwise); tools/status.sh summarises the csv.
 sweep (all tiers run through the 15 course union sweep as a set; per function execution counts come from the coverage runs)."""
 import re, csv, datetime, glob, hashlib, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shadow_cache
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "diffemu")); import diffemu      # V1 tl1: diffemu.index() names the shipped owner of a cluster entry; without unicorn diffemu.py re-execs this script in the diffemu venv, so the import stays before any work
 HERE = os.path.dirname(os.path.abspath(__file__)); R = os.path.join(HERE, "..", "src")
 sym = {}
 for f_ in ("symbols.txt", "aliases.txt"):      # aliases: SDK / library names of rewritten RenderWare functions (tools/rw_tier1.py)
@@ -54,6 +55,8 @@ hdr_hash = sha(*[rd(f) for f in sorted(glob.glob(os.path.join(R, "*", "ghidra_ty
 harness_hash = sha(*[rd(os.path.join(HERE, "diffemu", f)) for f in ("core.py", "diffemu.py")]) if os.path.exists(os.path.join(HERE, "diffemu", "diffemu.py")) else "none"
 srch = {}
 for d in ("automatch", "tier1", "automatch_agent", "automatch_near"): srch.update(shadow_cache.hashes(os.path.join(R, d)))
+clown = {n: f for n, (f, k) in diffemu.index().items() if k == "cluster"}      # V1 tl1: a cluster entry ships from src/clusters (cl_strip drops its near copy); the whole file is hashed (statics / neighbours are part of its object), so any edit of it stales the entry's evidence
+for n, f in clown.items(): srch[n] = sha(rd(f))
 # ---- recorded evidence: a result only counts for the source it was produced from
 statep = os.path.join(OUT, "ledger_state.csv"); state = {}
 if os.path.exists(statep):
@@ -62,6 +65,7 @@ if os.path.exists(statep):
 nearsrc = {}      # name -> mtime of the file defining it
 for f in glob.glob(os.path.join(NEAR, "*.c")):
     for n_ in set(re.findall(r"^[A-Za-z_][\w \*]*?\b(\w+)\(", open(f, errors="replace").read(), re.M)): nearsrc[n_] = max(nearsrc.get(n_, 0), os.path.getmtime(f))
+for n_, f in clown.items(): nearsrc[n_] = os.path.getmtime(f)      # V1 tl1: the owner's mtime (the near copy does not ship)
 def fresh(n, kind, digest, resfile):
     """True when the recorded result belongs to the current source of n; records it the first time / after a re-run (changed digest) when the source is not newer than the result file"""
     cur = srch.get(n, "-"); rec = state.get((n, kind))

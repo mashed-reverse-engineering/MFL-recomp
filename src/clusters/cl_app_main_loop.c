@@ -36,13 +36,16 @@ extern __declspec(dllimport) int __stdcall WaitMessage(void);
 #define RANDOM_WORDS 31      /* RpRandom's additive-feedback table (an_codfh_RandomOpen.c DEG_3) */
 #define SNOW_WORDS 19        /* the snow record: init flag, RwMatrix, flags (words 0..0x12) */
 /*00475730*/ extern int get_viewport_camera(int vp);
+extern int g_mfl_arctic_cb3_calls;      /* tier1/course_arctic_cb3.c: course_arctic_cb3 calls of this render (mfl_arctic_snow_replay) */
 /*004d1e10*/ extern struct RwCamera * RwCameraSetViewWindow(struct RwCamera *p0, struct RwV2d *p1);
 
 /* MFL_FIX_FIXED_STEP: the render draws from the simulation's random generator (course_arctic_cb3 snow, the cup scene's spring grid,
    menu_draw_event_select), so in the original every step is followed by one render's draws.  A frame without a step still renders: its
    draws and the snow state they decide are put back after it, and the simulation sees the same sequence as at one step per frame.
-   ponytail: a frame with 2+ steps renders once, so the draws of the renders between its steps are missing (arctic, phase 7 cup scene):
-   the random sequence then follows the frame rate there; upgrade = replay those renders' draws after each extra step.
+   A frame with 2+ steps renders once: the arctic snow draws of the renders between its steps are replayed before each further step
+   (mfl_arctic_snow_replay, tier1/course_arctic_cb3.c, counts the calls of this render).
+   ponytail: the phase 7 cup scene's draws are not replayed: the random sequence follows the frame rate there; upgrade = the same
+   replay for cup_scene_update_object.
    The race camera's view window is set by the step only (camera_update -> camera_apply_rotation -> camera_update_view_window), and the race
    render leaves the 0.8 x 0.8 default window behind (camera_set_default_view_window after the HUD pass).  A frame without a step therefore
    started its render with the default window: the world was drawn with the wrong field of view, and its BeginUpdate synced the frustum planes
@@ -57,6 +60,7 @@ static void render_frame(void)
   int i;
   struct RwCamera *camera = (struct RwCamera *)get_viewport_camera(0);
 
+  g_mfl_arctic_cb3_calls = 0;
   if (g_frame_ticks != 0) {
     step_camera = camera;
     if (camera != 0) {

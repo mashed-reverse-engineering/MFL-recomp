@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fpsjudge.py <runs dir> <t1|t2|t3|t3c|t3c2|t3i|t3k>: PASS / FAIL of one fpsgrid.sh test (lane FPS2-H W17, plan_fps_2026-11-28_v2.md section 3).
+"""fpsjudge.py <runs dir> <t1|t2|t3|t3c|t3c2|t3i|t3k|t2k>: PASS / FAIL of one fpsgrid.sh test (lane FPS2-H W17, plan_fps_2026-11-28_v2.md section 3).
 Compare = statecmp.compare(1/60 s control, other grid, --tick g_tick_number --ftol 0, ptr / mask / env / sound lists) over the RACE WINDOW only
 (FPS2-PROOF W17): from the record where g_tick_number is reset (race start) to the last record before race phase 7; the records before
 the reset are frontend / loading frames (frame-counted menus, wall clock: they differ by grid by design) and phase 7 is the results / cup scene.
@@ -142,7 +142,7 @@ def hist(st, phase=6):
 
 def judge(runs, test):
     bin_ = lambda tag: os.path.join(runs, tag, "statehash.bin")
-    need = {"t1": ["fg_t1", "fg_t1b"], "t3i": ["fg_t1i", "fg_t3i"], "t3c": ["fg_t1a", "fg_t3c"], "t3c2": ["fg_t1a", "fg_t3c2"], "t3k": ["fg_t1k", "fg_t3k"]}.get(test, ["fg_t1", "fg_" + test])
+    need = {"t1": ["fg_t1", "fg_t1b"], "t3i": ["fg_t1i", "fg_t3i"], "t3c": ["fg_t1a", "fg_t3c"], "t3c2": ["fg_t1a", "fg_t3c2"], "t3k": ["fg_t1k", "fg_t3k"], "t2k": ["fg_t1k", "fg_t2k"]}.get(test, ["fg_t1", "fg_" + test])
     miss = [t for t in need if not os.path.exists(bin_(t))]
     if miss:
         print("%s FAIL: missing run(s) %s under %s" % (test.upper(), " ".join(miss), runs)); return 1
@@ -156,6 +156,7 @@ def judge(runs, test):
         ok = c["verdict"] == "IDENTICAL" and ok_a and set(hb) <= {1} and tk and c["frames"] >= 100
         show("T1", ok, c, "phase-6 steps per Present %s / %s, keyboard script active %s" % (ha, hb, tk)); return 0 if ok else 1
     want = {"t2": lambda h: set(h) <= {1, 2} and h.get(2, 0) > 10 * h.get(1, 0),
+            "t2k": lambda h: set(h) <= {1, 2} and h.get(2, 0) > 10 * h.get(1, 0),
             "t3": lambda h: set(h) <= {0, 1} and h.get(0, 0) * 3 > h.get(1, 0),
             "t3c": lambda h: set(h) == {1},
             "t3c2": lambda h: set(h) <= {0, 1, 2} and h.get(2, 0) + h.get(0, 0) >= 1,
