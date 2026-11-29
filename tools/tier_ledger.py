@@ -3,7 +3,7 @@
 output/tier_ledger.csv: name, va, tier (hand / bridge / tier1 / agent / tier2), evidence list.
 Evidence tokens: bytes (byte identical, relocation checked by overlay.py), manifest-<status>, shadow-OK / shadow-DIFF / shadow-CALLED / shadow-never (output/shadow_t2.txt, tier 2 only),
 authority (bytes-reloc > diffemu > shadow > static > none) is the strongest evidence that is still valid; src_hash = sha1 of the definition (cluster entries: of the whole src/clusters file that ships them, owner from diffemu.index()), hdr_hash = ghidra_types.h copies + output/decls.h, harness_hash = diffemu tool files;
-evidence recorded for another src_hash (output/ledger_state.csv) is STALE and the row drops to static; FAIL / DIFF / INCONCLUSIVE / unknown never count.  validated (tier 2) = diffemu EQUAL >= 20 cases, both coverages >= 0.8, shadow OK; or shadow CALLED + a passed infra/milestone gate.
+diffemu evidence counts only when its cache row (verdict, cases, coverage and src from the same row, R4c) has src (diffemu.srcsha: C + .inc + headers of the object it tested, R4b / R4c) equal to srcsha of the shipped owner file (diffemu.index() kind tier2 / cluster); a row with a diffemu result but no source by name in index() is diffemu-untestable-by-name (never evidence, not STALE); shadow_t2 evidence recorded for another src_hash (output/ledger_state.csv), with no record, or for a source without a hash is STALE and the row drops to static; FAIL / DIFF / INCONCLUSIVE / unknown never count.  validated (tier 2) = diffemu EQUAL >= 20 cases, both coverages >= 0.8, shadow OK; or shadow CALLED + a passed infra/milestone gate.
 --retag writes `/* TIER2: ... */` above each tier 2 function (a drift warning is printed otherwise); tools/status.sh summarises the csv.
 sweep (all tiers run through the 15 course union sweep as a set; per function execution counts come from the coverage runs)."""
 import re, csv, datetime, glob, hashlib, os, re, subprocess, sys
@@ -56,8 +56,9 @@ hdr_hash = sha(*[rd(f) for f in sorted(glob.glob(os.path.join(R, "*", "ghidra_ty
 harness_hash = sha(*[rd(os.path.join(HERE, "diffemu", f)) for f in ("core.py", "diffemu.py")]) if os.path.exists(os.path.join(HERE, "diffemu", "diffemu.py")) else "none"
 srch = {}
 for d in ("automatch", "tier1", "automatch_agent", "automatch_near"): srch.update(shadow_cache.hashes(os.path.join(R, d)))
-clown = {n: f for n, (f, k) in diffemu.index().items() if k == "cluster"}      # V1 tl1: a cluster entry ships from src/clusters (cl_strip drops its near copy); the whole file is hashed (statics / neighbours are part of its object), so any edit of it stales the entry's evidence
+idx = diffemu.index(); clown = {n: f for n, (f, k) in idx.items() if k == "cluster"}      # V1 tl1: a cluster entry ships from src/clusters (cl_strip drops its near copy); the whole file is hashed (statics / neighbours are part of its object), so any edit of it stales the entry's evidence
 for n, f in clown.items(): srch[n] = sha(rd(f))
+ownh = {f: diffemu.srcsha(f) for f, k in set(idx.values()) if k in ("tier2", "cluster")}      # R4b: hash of the shipped owner file, compared with the src a diffemu run recorded
 # ---- recorded evidence: a result only counts for the source it was produced from
 statep = os.path.join(OUT, "ledger_state.csv"); state = {}
 if os.path.exists(statep):
@@ -68,17 +69,17 @@ for f in glob.glob(os.path.join(NEAR, "*.c")):
     for n_ in set(re.findall(r"^[A-Za-z_][\w \*]*?\b(\w+)\(", open(f, errors="replace").read(), re.M)): nearsrc[n_] = max(nearsrc.get(n_, 0), os.path.getmtime(f))
 for n_, f in clown.items(): nearsrc[n_] = os.path.getmtime(f)      # V1 tl1: the owner's mtime (the near copy does not ship)
 def fresh(n, kind, digest, resfile):
-    """True when the recorded result belongs to the current source of n; records it the first time / after a re-run (changed digest) when the source is not newer than the result file"""
+    """True when the recorded result belongs to the current source of n (R4 F4: bound to the hash, never adopted by mtime alone).
+    No source hash ("-") = never fresh.  No record (new row, state reset) = STALE; the result is noted as seen under hash "-".
+    A changed digest is adopted for the current hash unless the source is newer than the result file.  Used for shadow_t2.txt only (diffemu rows: R4b src stamp)."""
     cur = srch.get(n, "-"); rec = state.get((n, kind))
+    if cur == "-": return False
     if rec and rec[0] == cur: state[(n, kind)] = [cur, digest]; return True
-    if (not rec or rec[1] != digest) and nearsrc.get(n, 0) <= os.path.getmtime(resfile): state[(n, kind)] = [cur, digest]; return True
+    if not rec: state[(n, kind)] = ["-", digest]; return False
+    if rec[1] != digest and nearsrc.get(n, 0) <= os.path.getmtime(resfile): state[(n, kind)] = [cur, digest]; return True
     return False
-dfe = {}; dres = os.path.join(OUT, "diffemu_results.csv"); dkeys = {}
-if os.path.exists(dres):
-    for r_ in csv.DictReader(open(dres)): dfe[r_["name"]] = r_
-    dc = os.path.join(OUT, "diffemu_cache.csv")
-    if os.path.exists(dc):
-        for r_ in csv.DictReader(open(dc)): dkeys[r_["name"]] = r_["key"]
+dc, dres = (os.path.join(OUT, f) for f in ("diffemu_cache.csv", "diffemu_results.csv")); dp = dc if os.path.exists(dc) else dres
+dfe = {r_["name"]: r_ for r_ in csv.DictReader(open(dp))} if os.path.exists(dp) else {}      # R4c F2: verdict, cases, coverage and src from ONE cache row (results.csv, which has no src column, only when the cache is missing: then every row reads STALE)
 shadow = {}; sp = os.path.join(OUT, "shadow_t2.txt")
 if os.path.exists(sp):
     for l in open(sp):
@@ -86,7 +87,7 @@ if os.path.exists(sp):
         if len(p) > 1: shadow[p[0]] = p[1]
 scache = shadow_cache.load()      # name -> (src hash, result); carries its own hash
 sweep_clean = any("PASSED" in open(f, errors="replace").read() for f in glob.glob(os.path.join(OUT, "gate", "*_infra", "gate.log")) + glob.glob(os.path.join(OUT, "gate", "*_milestone", "gate.log")))
-auth = {}      # name -> (authority, cases, cov, stale, validated)
+auth = {}; untest = 0      # name -> (authority, cases, cov, stale, validated); untest: R4c rows with a diffemu result that cannot be rerun by name
 for l in open(os.path.join(R, "automatch_near_names.txt")):
     p_ = l.split(); n = p_[1] if len(p_) >= 2 else l.strip()      # automatch_near_names.txt: va name chunk
     if not n or n in rows: continue
@@ -94,7 +95,8 @@ for l in open(os.path.join(R, "automatch_near_names.txt")):
     d = dfe.get(n)
     if d:
         good = d["verdict"] == "EQUAL"
-        if fresh(n, "diffemu", dkeys.get(n, d["verdict"] + d["cases"]), dres):
+        if n not in idx: ev.append("diffemu-untestable-by-name"); untest += 1      # R4c: no source by name in diffemu.index() (naked cluster entry thunk, unresolved lib row): a rerun cannot stamp it, so not STALE (not in the rerun queue) and never evidence
+        elif idx[n][0] in ownh and d.get("src") == ownh[idx[n][0]]:      # R4b: tested object source (C + .inc + .h, R4c F1) == shipped one (no stamp = STALE)
             ev.append("diffemu-" + d["verdict"]); cases = int(d["cases"] or 0); cov = min(float(d["coverage_orig"] or 0), float(d["coverage_ours"] or 0))
             if good and cases >= 20: a = "diffemu"; dok = cov >= 0.8
         elif good or d["verdict"] == "DIFF": stale = 1; ev.append("diffemu-STALE")
@@ -110,11 +112,22 @@ for l in open(os.path.join(R, "automatch_near_names.txt")):
     else: ev.append("shadow-never")
     rows[n] = ("tier2", ev); auth[n] = (a, cases, cov, stale, (a == "diffemu" and dok and sok) or (scalled and sweep_clean))
 with open(statep, "w") as o:
-    for (n, k), v in sorted(state.items()): o.write("%s,%s,%s,%s\n" % (n, k, v[0], v[1]))
+    for (n, k), v in sorted(state.items()):
+        if k != "diffemu": o.write("%s,%s,%s,%s\n" % (n, k, v[0], v[1]))
 def authority(n, t, ev):
     if n in auth: return auth[n]
     return ("bytes-reloc" if any(e in ("bytes", "bytes-standalone") for e in ev) else "none" if t in ("bridge", "agent") else "static", 0, 0.0, 0, False)
 TAG = re.compile(r"^/\* TIER2: (\w+) (?:(\d{4}-\d\d-\d\d) )?authority=(\S+) \*/$")      # W15 F2: the date is optional (tools/codfh_loop.py writes `/* TIER2: unvalidated authority=diffemu */`)
+def carry_stamp(was, now):
+    """retag() rewrites tag comment lines only, so a diffemu result stamped for the file as it was holds for the rewritten file: move that stamp (else the new tag stales the row it reports and --retag oscillates).
+    A row whose stamp did not match before the rewrite is not touched."""
+    dc = os.path.join(OUT, "diffemu_cache.csv")
+    if was == now or not os.path.exists(dc): return
+    with open(dc, newline="") as h: rd_ = csv.DictReader(h); cols = rd_.fieldnames; rs = list(rd_)
+    hit = [r_ for r_ in rs if r_.get("src") == was]
+    if not hit: return
+    for r_ in hit: r_["src"] = now
+    with open(dc, "w", newline="") as h: w = csv.DictWriter(h, cols); w.writeheader(); w.writerows(rs)
 def retag(write, downgrade=False):
     """tier 2 functions get ONE `/* TIER2: unvalidated|validated YYYY-MM-DD authority=... */` line above the signature (date kept while status + authority are unchanged);
     every tag line stacked above it (dated or not) is folded into that one line.  A validated -> unvalidated change is written only with --downgrade
@@ -138,7 +151,8 @@ def retag(write, downgrade=False):
                 elif olds != [tag]: drift += 1
                 if olds != [tag]: ch = True; out[k:] = [tag]
             out.append(l)
-        if ch and write: open(f, "w", errors="surrogateescape").write("\n".join(out))
+        if ch and write:
+            was = diffemu.srcsha(f); open(f, "w", errors="surrogateescape").write("\n".join(out)); carry_stamp(was, diffemu.srcsha(f))
     return drift
 if "--retag" in sys.argv: print("retag: %d drifted tag(s) handled (withheld downgrades listed above)" % retag(True, "--downgrade" in sys.argv))
 else:
@@ -151,3 +165,4 @@ with open(os.path.join(OUT, "tier_ledger.csv"), "w") as o:
         o.write("%s,%s,%s,%s,%s,%s,%s,%s,%d,%.2f,%d,%d\n" % (n, (n[-8:] if fnva.get(n[-8:]) == n else sym.get(n)) or (n[-8:] if re.search(r"_[0-9a-f]{8}$", n) else "?"), t, "+".join(ev), a, srch.get(n.split("@")[0], "-"), hdr_hash, harness_hash, c, cv, st, int(v)))
 import collections
 print(dict(collections.Counter(t for t, _ in rows.values())), "->", "output/tier_ledger.csv")
+print("diffemu-untestable-by-name: %d tier 2 ledger rows (diffemu result on file, no source by name in diffemu.index(); not verified, not STALE, not in the rerun queue)" % untest)

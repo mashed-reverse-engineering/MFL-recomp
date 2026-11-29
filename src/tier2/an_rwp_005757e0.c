@@ -7,7 +7,7 @@ typedef struct MflBumpAlloc { int pad[2]; char *cur; } MflBumpAlloc;
 
 /* The pool header sits at the allocator cursor, its records right behind it.  Records 0..n-1 point at themselves; records n.. form
    a free list (next = i + 1) that ends with 0xffff; the free head is record n. */
-/* TIER2: unvalidated 2026-11-05 authority=diffemu */
+/* TIER2: unvalidated 2026-11-29 authority=static */
 MflSlotPool *rwp_capsule_005757e0(MflBumpAlloc *al, unsigned int n, unsigned int m)
 {
   MflSlotPool *p;

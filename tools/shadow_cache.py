@@ -6,7 +6,7 @@
   shadow_cache.py record <table>       store the current hash + result of every line of a shadow_merge.py table (name STATUS ...); run via `shadow_merge.py ... --record`
                                        only after a shadow run of the CURRENT sources.
   shadow_cache.py --selftest
-Hash = sha1 of the definition text (signature to closing brace, whitespace trimmed) in the tier 2 source: a changed header / typedef is not seen (use a full shadow at milestones)."""
+Hash = sha1 of the definition text (signature to closing brace, whitespace trimmed; one blank line between signature and "{" allowed, Ghidra style) in the tier 2 source: a changed header / typedef is not seen (use a full shadow at milestones)."""
 import hashlib, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, ".."); sys.path.append(HERE)
 import incexpand
@@ -21,8 +21,9 @@ def hashes(src=os.path.join(ROOT, "src", "automatch_near")):
         inc = "".join("\n" + open(os.path.join(src, x), errors="replace").read() for x in incexpand.incs(t) if os.path.exists(os.path.join(src, x)))      # an_hk_612_<grp>.inc: joins the hash of every definition of its includer (files without .inc: hashes unchanged)
         while i < len(L):
             m = DEF.match(L[i])
-            if m and i + 1 < len(L) and L[i + 1].startswith("{"):
-                j, d = i + 1, 0
+            b = i + 1 + (i + 2 < len(L) and L[i + 1].strip() == "")      # R4 F4: Ghidra-style definitions have a blank line before "{" (647 tier 2 rows had no hash); "{" on the next line: hash unchanged
+            if m and b < len(L) and L[b].startswith("{"):
+                j, d = b, 0
                 while True:
                     d += L[j].count("{") - L[j].count("}"); j += 1
                     if d == 0 or j >= len(L): break
@@ -57,6 +58,10 @@ if __name__ == "__main__":
     if a[:1] == ["--selftest"]:
         cur = {"a": "1", "b": "2", "c": "3", "d": "4"}; ca = {"a": ("1", "OK"), "b": ("9", "OK"), "c": ("3", "DIFF"), "d": ("4", "UNTESTED")}
         assert changed(cur=cur, cache=ca) == ["b", "c", "d"] and changed(cur=cur, cache=ca, settled=True) == ["b", "c"] and changed({"a", "c"}, cur=cur, cache=ca) == ["c"]
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:      # R4 F4: both brace styles are hashed; a prototype line followed by a blank line and no "{" is not
+            open(os.path.join(td, "x.c"), "w").write("int f(void)\n\n{\n  return 1;\n}\nint g(void)\n{\n  return 2;\n}\nint p(void)\n\nint q;\n")
+            assert sorted(hashes(td)) == ["f", "g"]
         print("ok"); sys.exit()
     s = "--settled" in a; a = [x for x in a if x != "--settled"]
     if a[:1] == ["changed"]:

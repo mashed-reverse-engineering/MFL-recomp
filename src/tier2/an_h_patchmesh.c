@@ -28,7 +28,7 @@ void *_rpPatchGeometryCreateFromPatchMesh(RpPatchMesh *mesh);
 RpPatchMesh *_rpPatchMeshStreamRead(void *stream);
 
 /* Allocates a patch mesh with all arrays the definition asks for in one zeroed block; NULL (error set) on failure. */
-/* TIER2: validated 2026-11-14 authority=diffemu */
+/* TIER2: validated 2026-11-29 authority=shadow */
 RpPatchMesh *_rpPatchMeshCreate(RpPatchMeshDefinition *definition)
 {
   RwUInt32 vertex_words, size, i;

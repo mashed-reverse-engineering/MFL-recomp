@@ -241,7 +241,7 @@ MACRO_START                                                                     
 }                                                                                           \
 MACRO_STOP
 
-/* TIER2: unvalidated 2026-11-14 authority=static */
+/* TIER2: unvalidated 2026-11-29 authority=diffemu */
 RpClump * RpClumpClone(RpClump * clump)
 {
     RpClumpCloneStatus  clumpCloneStatus;

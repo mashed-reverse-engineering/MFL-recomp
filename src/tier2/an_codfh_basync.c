@@ -77,7 +77,7 @@ RW_LAYOUT_ASSERT(rw_assert_matrix_size, sizeof(RwMatrix) == 0x40);
         }                                                                           \
     }
 
-/* TIER2: unvalidated 2026-11-10 authority=shadow */
+/* TIER2: unvalidated 2026-11-29 authority=shadow */
 RwBool _rwFrameSyncDirty(void)
 {
     RwLLLink *cur = RWSRC_DIRTYLIST->link.next, *end = &RWSRC_DIRTYLIST->link;

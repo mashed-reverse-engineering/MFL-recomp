@@ -56,7 +56,7 @@ PatchSmoothIdxTable *PatchSmoothIdxTableAddIdx(PatchSmoothIdxTable *table, RwUIn
 /* Smooths the normals across control points that share a position (each coordinate within +-tolerance): every
    such normal whose dot product with this one is at least min_dot is added, the sum normalised.  in / out NULL =
    the mesh's own normals.  A point without partners keeps its normal (copied when in != out). */
-/* TIER2: unvalidated 2026-11-14 authority=diffemu */
+/* TIER2: unvalidated 2026-11-29 authority=static */
 RpPatchMesh *_rpPatchSmoothNormal(RpPatchMesh *mesh, RwReal tolerance, RwReal min_dot, RwV3d *in, RwV3d *out)
 {
   RwUInt32 num_points, i, j, k;

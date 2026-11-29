@@ -9,7 +9,7 @@ import os, sys
 try: import unicorn
 except ImportError:      # the packages live in a venv: python3 -m venv ~/.cache/mfl_diffemu_venv; ~/.cache/mfl_diffemu_venv/bin/pip install unicorn==2.1.4 capstone pefile
     py = os.environ.get("DIFFEMU_PY") or os.path.expanduser("~/.cache/mfl_diffemu_venv/bin/python"); os.execv(py, [py] + sys.argv)
-import csv, shutil, subprocess, tempfile, time
+import csv, hashlib, shutil, subprocess, tempfile, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import Pool
@@ -31,6 +31,13 @@ def cache_key(objkey, n, cases, seeds):
     """the one cache key of a verdict (diffemu and tools/t2_auto.py, W15 F4); eax32: the full-eax compare (core.eax_readers / DIFFEMU_VOID_EAX) is part of the verdict"""
     return sha(objkey, n, cases, seeds, TOOLHASH, T().hash, "eax32" if core.eax_read(n) else "")
 MIN_CASES = 20
+def srcsha(src):
+    """hash of what the object of a verdict is built from (C bytes + inlined .inc text + the .h files of hdrs(src), the source part of the object key); written as column src of the cache row.
+    tools/tier_ledger.py (R4b) counts a diffemu row only when it equals srcsha() of the shipped owner file (index() kind tier2 / cluster) today"""
+    b = open(src, "rb").read()
+    if incexpand.incs(open(src, errors="replace").read()): b += incexpand.read_expanded(src).encode("utf-8")
+    hs = hdrs(src); b += b"".join(open(hs[x], "rb").read() for x in sorted(hs) if x.endswith(".h"))      # R4c F1: the .h bytes of the object key (compile_obj), so a header edit or a --src stage dir with other headers changes the stamp
+    return hashlib.sha1(b).hexdigest()[:12]
 
 
 # ---------------------------------------------------------------------------------------------------------- sources
@@ -51,12 +58,18 @@ def index():
             else: idx.pop(n, None)      # naked entry thunk: not testable by name; "no source found" instead of a stripped copy
     return idx
 
-def compile_obj(src):
-    """object of a whole C file (headers as build_overlay.py sees them), cached by source + headers + flags (like build_overlay.py)"""
+def hdrs(src):
+    """name -> path of the headers the object of src is compiled with (W14 DT = check_one.py b1fix c4f47234): src/*.h, src/tier1/*.h, then the source dir's .h / .inc (they win);
+    the ag_ files include mfl_tier2.h, which is not in src/automatch_agent/.  One helper for compile_obj (object key) and srcsha (R4c F1: the src stamp covers the same .h bytes as the key)"""
     d = os.path.dirname(src); R = os.path.join(ROOT, "src"); hs = {}
-    for hd in (R, os.path.join(R, "tier1"), d):      # W14 DT (= check_one.py b1fix c4f47234): src/*.h, src/tier1/*.h, then the source dir's .h / .inc (they win); the ag_ files include mfl_tier2.h, which is not in src/automatch_agent/
+    for hd in (R, os.path.join(R, "tier1"), d):
         for x in os.listdir(hd):
             if x.endswith(".h") or hd == d and x.endswith(".inc"): hs[x] = os.path.join(hd, x)
+    return hs
+
+def compile_obj(src):
+    """object of a whole C file (headers as build_overlay.py sees them), cached by source + headers + flags (like build_overlay.py)"""
+    hs = hdrs(src)
     h = sha(*[open(hs[x], "rb").read() for x in sorted(hs) if x.endswith(".h")])      # ponytail: every src/*.h is in every key (a header edit reruns all rows); per-file include scan if that gets costly
     gs = [] if b"compile: /GS" not in open(src, "rb").read() else ["/GS"]      # per-file opt-in for /GS stack-cookie functions (tools/gsfix.py)
     FLAGS_ = FLAGS + gs + (["/G5"] if b"compile: /G5" in open(src, "rb").read() else []) + (["/Op"] if b"compile: /Op" in open(src, "rb").read() else []) + (["/DMFL_DIFFEMU"] if b"diffemu-define: MFL_DIFFEMU" in open(src, "rb").read() else [])      # MFL_DIFFEMU: the diffemu object leaves out code that is not in MFL.exe (mflrw bind)      # VC6-built RenderWare functions (build_overlay.py)
@@ -224,7 +237,7 @@ def load_cache():
 
 def save(cache):
     rows = sorted(cache.values(), key=lambda r: r["va"])
-    for path, cols in ((CACHE, ["key"] + COLS), (RESULTS, COLS)):
+    for path, cols in ((CACHE, ["key"] + COLS + ["src"]), (RESULTS, COLS)):      # R4b: src = srcsha() of the file the row was tested from ("" = unknown: tier_ledger treats it as STALE)
         with open(path + ".tmp", "w", newline="") as f:
             w = csv.DictWriter(f, cols, extrasaction="ignore"); w.writeheader(); w.writerows(rows)
         os.replace(path + ".tmp", path)
@@ -280,25 +293,27 @@ def main():
     if unk: print("no source found for: " + " ".join(unk)); names = [n for n in names if n in idx]
     cache = load_cache(); todo = []; t0 = time.time(); srcs = {}
     for n in names: srcs.setdefault(idx[n][0], None)
+    fs0 = {s: srcsha(s) for s in srcs}
     with ThreadPoolExecutor(3) as ex:      # one compile per chunk (the object cache makes reruns free)
         futs = {s: ex.submit(compile_obj, s) for s in srcs}
         for s, f in futs.items():
             try: srcs[s] = f.result()
             except Exception as e: srcs[s] = e
+    fs = {s: h if srcsha(s) == h else "" for s, h in fs0.items()}      # R4b: a file edited while it compiled gets no src stamp (the object may be of either text)
     res = {}
     for n in names:
         o = srcs[idx[n][0]]
         if isinstance(o, Exception):
             res[n] = dict(name=n, va="%08x" % min(T().sym[n]), verdict="INCONCLUSIVE", cases=0, coverage_orig="0.00", coverage_ours="0.00", note=str(o)[:200]); continue
         key = cache_key(o[1], n, cases, seeds)
-        if not force and n in cache and cache[n]["key"] == key: res[n] = cache[n]; res[n]["cached"] = 1
-        else: todo.append((n, idx[n][0], o[0], cases, seeds, budget)); cache.pop(n, None); res.setdefault(n, None); keys = None
+        if not force and n in cache and cache[n]["key"] == key: res[n] = cache[n]; res[n]["cached"] = 1; res[n]["src"] = fs[idx[n][0]]      # same key = same file bytes (+ .inc) as the run that made the row, so the row did test this text
+        else: todo.append((n, idx[n][0], o[0], cases, seeds, budget)); res.setdefault(n, None); keys = None
     keyof = {n: cache_key(srcs[idx[n][0]][1], n, cases, seeds) for n in names if not isinstance(srcs[idx[n][0]], Exception)}
     print("%d functions, %d to run (%d cached), compile %.0fs" % (len(names), len(todo), len(names) - len(todo), time.time() - t0)); sys.stdout.flush()
     with Pool(min(jobs, max(1, len(todo)))) as p:
         for row in p.imap_unordered(job, todo):
             res[row["name"]] = row
-            if row["name"] in keyof: row["key"] = keyof[row["name"]]; cache[row["name"]] = row; save(cache)
+            if row["name"] in keyof: row["key"] = keyof[row["name"]]; row["src"] = fs[idx[row["name"]][0]]; cache[row["name"]] = row; save(cache)
             print("%-9s %-40s cases %3s cov %s/%s %s%s" % (row["verdict"], row["name"], row["cases"], row["coverage_orig"], row["coverage_ours"], row["note"][:160] if row["verdict"] != "EQUAL" else "", "" if row["verdict"] != "DIFF" or not verbose else "\n" + open(os.path.join(DIFFDIR, row["name"] + ".txt")).read()))
             sys.stdout.flush()
     for n in names:

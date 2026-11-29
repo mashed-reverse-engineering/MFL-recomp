@@ -14,7 +14,7 @@ typedef struct RwaChainLink {      /* at +0x2c of a chain object */
 #define CHAIN_OBJ(l) ((char *)(l) - 0x2c)
 
 /* query+8: the chain index.  Returns the parameter, 0 when the container is not running. */
-/* TIER2: unvalidated 2026-11-05 authority=diffemu */
+/* TIER2: unvalidated 2026-11-29 authority=diffemu */
 int rwa_stream_container_get_chain_param_005c0820(char *container, char *query)
 {
   RwUInt32 index = *(RwUInt32 *)(query + 8);

@@ -16,7 +16,7 @@ typedef struct RwaLink { struct RwaLink *next, *prev; } RwaLink;
 
 #define STREAM_PERIOD_MS 17
 
-/* TIER2: unvalidated 2026-11-05 authority=diffemu */
+/* TIER2: unvalidated 2026-11-29 authority=static */
 int rwa_stream_update_thread_005b87b0(void)
 {
   while (!g_data_7dac04) {

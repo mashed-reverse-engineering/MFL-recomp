@@ -40,7 +40,7 @@ extern int rwp_capsule_00575a30(void *graph, unsigned short id, unsigned short *
    neighbour that is not yet visited and passes the filter `mask`.  mask 0xf accepts everything; otherwise the neighbour's
    class is (bits_c set ? 1 : 2) << (bits_b set ? 0 : 2) and must be a bit of `mask`.  Stops after max_out records and returns
    the number written (0 for an empty mask). */
-/* TIER2: unvalidated 2026-11-01 authority=diffemu */
+/* TIER2: unvalidated 2026-11-29 authority=static */
 int rwp_pairs_emit_near_neighbours(MflPairScan *s, MflPairSrc **list, unsigned int count, MflPairRec *out, unsigned int max_out, unsigned int mask)
 {
   unsigned int i, j, k, n, cnt, bit;

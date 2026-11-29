@@ -188,7 +188,7 @@ static void WorldSectorRenderAtomics_codfh(RpWorldSector * worldSector)
     return;
 }
 #endif
-/* TIER2: unvalidated 2026-11-14 authority=static */
+/* TIER2: unvalidated 2026-11-29 authority=diffemu */
 RpWorldSector * WorldSectorRender(RpWorldSector * sector, void * pData __RWUNUSED__)
 {
 
