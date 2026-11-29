@@ -35,14 +35,20 @@ MIN_CASES = 20
 
 # ---------------------------------------------------------------------------------------------------------- sources
 def index():
-    """function name -> (C file, kind): tier 1 chunks < agent files < tier 2 candidates < installed tier 2 (later wins)"""
+    """function name -> (C file, kind): tier 2 candidates < tier 1 chunks < agent files < installed tier 2 < enabled clusters (later wins, as in the shipped build)"""
     tb = T(); idx = {}
-    for kind, d, pre in (("tier1", "src/tier1", ""), ("tier1", "src/automatch", "am_"), ("agent", "src/automatch_agent", "ag_"), ("candidate", "output/tier2_candidates", "an_"), ("tier2", "src/automatch_near", "an_")):
+    for kind, d, pre in (("candidate", "output/tier2_candidates", "an_"), ("tier1", "src/tier1", ""), ("tier1", "src/automatch", "am_"), ("agent", "src/automatch_agent", "ag_"), ("tier2", "src/automatch_near", "an_")):
         d = os.path.join(ROOT, d)
         for f in sorted(os.listdir(d)):
             if f.startswith(pre) and f.endswith(".c") and f != "an_shadow_rt.c":
                 for n in core.defs(os.path.join(d, f)):
                     if n in tb.sym: idx[n] = (os.path.join(d, f), kind)
+    cd = os.path.join(ROOT, "src", "clusters")      # the shipped owner of a cluster entry (build_overlay.py --clusters, cl_strip)
+    for c in [l.strip() for l in open(os.path.join(cd, "enabled.txt")) if l.strip() and not l.startswith("#")]:
+        f = os.path.join(cd, "cl_%s.c" % c); ds = core.defs(f)
+        for n in open(f).readline().split(":", 1)[1].split():
+            if n in ds and n in tb.sym: idx[n] = (f, "cluster")
+            else: idx.pop(n, None)      # naked entry thunk: not testable by name; "no source found" instead of a stripped copy
     return idx
 
 def compile_obj(src):
