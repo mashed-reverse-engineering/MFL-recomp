@@ -36,12 +36,10 @@ typedef struct Rocket Rocket; /* defined in clusters/cl_rocket_explode.c */
 /* weapon_rocket_update */
 
 extern void rocket_explode_n(Rocket *rocket);
-static int rocket_fly_homing_r(void * p0);
-extern void rocket_fly_homing(void);
+extern void rocket_fly_homing_n(RocketRecord *rocket);
 static int rocket_fly_straight_r(void * p0);
 extern void rocket_fly_straight(void);
-static int rocket_update_launcher_r(void * p0);
-extern void rocket_update_launcher(void);
+extern void rocket_update_launcher_n(int launcher);
 void weapon_rocket_update(void)
 
 {
@@ -96,7 +94,7 @@ void weapon_rocket_update(void)
     frame.launcher_saved = launcher;
     object_set_flag_4(*(undefined4 *)(launcher_cursor + -0xc),0);
     if (*(int *)(launcher_cursor + -0x28) != 0) {
-      rocket_update_launcher_r((void *)launcher);
+      rocket_update_launcher_n((int)((void *)launcher));
       if (*(int *)(launcher_cursor + -0x10) != 0) {
         weapon_rocket_spin_update((undefined4)launcher);
       }
@@ -108,7 +106,7 @@ void weapon_rocket_update(void)
         rocket_fly_straight_r((void *)(rocket_cursor + -0x30));
       }
       else {
-        rocket_fly_homing_r((void *)(rocket_cursor + -0x30));
+        rocket_fly_homing_n((RocketRecord *)((void *)(rocket_cursor + -0x30)));
       }
       rocket = rocket_cursor + -0x30;
       tmp_f = g_tick_seconds + *(float *)&rocket_cursor[-0x2a];
@@ -196,18 +194,6 @@ void weapon_rocket_update(void)
   return;
 }
 
-/* rocket_fly_homing_r: C -> original rocket_fly_homing (registers esi) */
-__declspec(naked) int rocket_fly_homing_r(void * p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call rocket_fly_homing
-        pop esi
-        ret
-    }
-}
-
 /* rocket_fly_straight_r: C -> original rocket_fly_straight (registers esi) */
 __declspec(naked) int rocket_fly_straight_r(void * p0)
 {
@@ -220,12 +206,3 @@ __declspec(naked) int rocket_fly_straight_r(void * p0)
     }
 }
 
-/* rocket_update_launcher_r: C -> original rocket_update_launcher (registers eax) */
-__declspec(naked) int rocket_update_launcher_r(void * p0)
-{
-    __asm {
-        mov eax, dword ptr [esp + 4]
-        call rocket_update_launcher
-        ret
-    }
-}

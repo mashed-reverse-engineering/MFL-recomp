@@ -37,10 +37,8 @@ extern int g_particles_607620;
    updates of the environment map frame (from the scene light's frame or g_game_65a9c4), the shadow camera, the exhaust flames and the headlight, then put
    back; the vehicle clump is rendered with the scene light's colour scaled by the vehicle's size factor (restored afterwards), then the front or rear
    part callback (+0x48 of the part frame 0x4c / 0x4d) and, with the z-buffer write off, the tyre marks (outdoor courses) or skid marks. */
-static void vehicle_set_scale_for_course_r(VehicleRecord * p0);
-extern void vehicle_set_scale_for_course(void);
-static void vehicle_shadow_camera_render_setup_r(VehicleRecord * p0);
-extern void vehicle_shadow_camera_render_setup(void);
+extern void vehicle_set_scale_for_course_n(VehicleRecord *vehicle_record);
+extern void vehicle_shadow_camera_render_setup_n(VehicleRecord *vehicle_record);
 static void vehicle_exhaust_flame_particle_add_r(VehicleRecord * p0, RwCamera * p1);
 extern void vehicle_exhaust_flame_particle_add(void);
 extern void vehicle_headlight_particle_add_n(VehicleLightView *vehicle);
@@ -70,16 +68,16 @@ void vehicle_render(int vehicle_index, RwCamera *camera)
       source = g_game_65a9c4;
       vehicle->flags = vehicle->flags | 4;
       RwFrameTransform((RwFrame *)vehicle->envmap_frame, (RwMatrix *)(source + 0x10), rwCOMBINEREPLACE);
-      vehicle_set_scale_for_course_r(vehicle);
+      vehicle_set_scale_for_course_n(vehicle);
     }
   } else if (g_vehicle_render_65a9bc != 0 && g_particles_659d70 != 0) {
     source = LIGHT_FRAME(g_particles_659d70);
     vehicle->flags = vehicle->flags | 4;
     RwFrameTransform((RwFrame *)vehicle->envmap_frame, (RwMatrix *)(source + 0x10), rwCOMBINEREPLACE);
-    vehicle_set_scale_for_course_r(vehicle);
+    vehicle_set_scale_for_course_n(vehicle);
   }
   if (g_game_64d88c == 0 && course_is_outdoor() != 0) {
-    vehicle_shadow_camera_render_setup_r(vehicle);
+    vehicle_shadow_camera_render_setup_n(vehicle);
   }
   if (g_particles_60761c != 0) {
     vehicle_exhaust_flame_particle_add_r(vehicle, camera);
@@ -122,30 +120,6 @@ void vehicle_render(int vehicle_index, RwCamera *camera)
     }
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)1);
   }
-}
-
-/* vehicle_set_scale_for_course_r: C -> original vehicle_set_scale_for_course (registers esi) */
-__declspec(naked) void vehicle_set_scale_for_course_r(VehicleRecord * p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call vehicle_set_scale_for_course
-        pop esi
-        ret
-    }
-}
-
-/* vehicle_shadow_camera_render_setup_r: C -> original vehicle_shadow_camera_render_setup (registers esi) */
-__declspec(naked) void vehicle_shadow_camera_render_setup_r(VehicleRecord * p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call vehicle_shadow_camera_render_setup
-        pop esi
-        ret
-    }
 }
 
 /* vehicle_exhaust_flame_particle_add_r: C -> original vehicle_exhaust_flame_particle_add (registers esi,s0) */

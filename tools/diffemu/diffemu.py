@@ -125,6 +125,18 @@ COFF0 = core.Coff
 if GCC: core.Coff = GccCoff      # core.our_code builds its Coff by this global name (core.py itself unchanged, pinned)
 
 
+class NCoff(core.Coff):
+    """by-name runs only (make_fn; DIFF12 2026-11-29): X_n, the natural-C body of cluster root X, DEFINED in the tested file (a src/clusters entry calling its
+    own root) is a callee like any other: its symbol is made undefined, so core.our_code calls the ORIGINAL X through core.n_shim (stubbed, registers built from
+    the thunk and recorded), exactly as for an X_n defined in another file.  Before, such a call was "unresolved relocation" (INCONCLUSIVE); nothing else changes.
+    Cluster mode (cluster.py) places X_n itself and does not use this class."""
+    def __init__(s, path):
+        super().__init__(path); tb = T()
+        for i, (n, v, sn) in list(s.syms.items()):
+            un = core.cmpfn._undecorate(n)
+            if sn > 0 and s.secs[sn - 1][4] & 0x20 and un.endswith("_n") and un not in tb.sym and "_" + un not in tb.sym and un[:-2] in tb.sym: s.syms[i] = (n, 0, 0)
+
+
 # ---------------------------------------------------------------------------------------------------------- one function
 def make_fn(name, src, obj):
     """-> (Fn, None) or (None, reason)"""
@@ -132,9 +144,11 @@ def make_fn(name, src, obj):
     sig, why = core.parse_sig(m, core.typedefs(os.path.dirname(src)))
     if sig is None: return None, why
     va = min(tb.sym[name])
+    c0 = core.Coff; core.Coff = NCoff
     try: return core.Fn(name, va, obj, sig), None
     except core.Unresolved as e: return None, "unresolved relocation: %s" % e
     except KeyError as e: return None, str(e)
+    finally: core.Coff = c0
 
 def evaluate(fn, cases, seeds, budget=90, first_diff_stop=True):
     """run the cases of fn; -> dict(verdict, cases, skipped Counter, diff (case, descriptions), coverage)"""

@@ -48,10 +48,8 @@ typedef struct Rocket Rocket; /* defined in clusters/cl_rocket_explode.c */
 /* "per player: updates the launcher model on the car (inferred from weapon_rocket_update)" */
 
 extern void rocket_explode_n(Rocket *rocket);
-static int rocket_fly_homing_r(int p0);
-extern void rocket_fly_homing(void);
-static int rocket_fly_straight_r(int p0);
-extern void rocket_fly_straight(void);
+extern void rocket_fly_homing_n(RocketRecord *rocket);
+extern void rocket_fly_straight_n(RocketRecord *rocket);
 /* (inferred names) per frame update of one rocket launcher (launcher record, slot at +0xc, frame object at +0x20): follows the launcher frame, counts the slot timer down, and when it
    expires shows the green world label 0x32b above the launching vehicle (or the fx object) once, then searches targets in a cone in front of the launcher. slot_byte_offset = slot * 0x2c into the rocket state table. */
 void rocket_update_launcher_n(int launcher)
@@ -125,30 +123,6 @@ LAB_004616d1:
   }
   weapon_find_targets_in_cone(slot,&launcher_ltm->pos,0x41000000,0x41f00000,target_filter);
   return;
-}
-
-/* rocket_fly_homing_r: C -> original rocket_fly_homing (registers esi) */
-__declspec(naked) int rocket_fly_homing_r(int p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call rocket_fly_homing
-        pop esi
-        ret
-    }
-}
-
-/* rocket_fly_straight_r: C -> original rocket_fly_straight (registers esi) */
-__declspec(naked) int rocket_fly_straight_r(int p0)
-{
-    __asm {
-        push esi
-        mov esi, dword ptr [esp + 8]
-        call rocket_fly_straight
-        pop esi
-        ret
-    }
 }
 
 /* entry thunk at the original address of rocket_update_launcher: register inputs (eax) -> natural C rocket_update_launcher_n; ret 0 */
