@@ -186,6 +186,9 @@ class Cluster:
         f.leaders_o = {a for a in c.leaders_o if va <= a < va + c.sz[name]}; f.leaders_u = {a for a in c.leaders_u if o <= a < z}
         f.cov_o, f.cov_u, f.mutate, f.noindargs = set(), set(), None, True; f.regin = tb.reg.get(va, ([], 0, []))[0]; f.retn = tb.reg.get(va, ([], 0, []))[1]
         if name == c.spec["root"]:
+            if va not in tb.reg:      # CT3: no output/regsigs.csv row (stdcall thunk roots window_create_cb_4a9830, joypads_search_cb_4a5030 ...): the ORIGINAL's own `ret N`, only when all its rets agree (reads the original, relaxes nothing)
+                rp = core.orig_ret_pops(va) or _lin_rets(va, c.sz[name])
+                if len(rp) == 1 and rp != {0}: f.retn = next(iter(rp)); f.ownret = True      # no bridge thunk: ours must pop the same (a cdecl copy of a WNDPROC stays DIFF)
             order = c.spec["order"]; nw = sum(words(p[0]) for p in sig.params)
             if len(order) != len(sig.params): raise ValueError("%s: order has %d tokens, the natural prototype %d parameters" % (name, len(order), len(sig.params)))
             f.notes.append("root: register inputs %s, natural parameters %s, ret %d" % ("|".join(f.regin) or "-", " ".join(order), f.retn))
@@ -199,8 +202,20 @@ class Cluster:
                     else: regs[tok] = w[0]
                 return [slots.get(k, 0) for k in range(max(slots) + 1)] if slots else [], regs
             f.mapcase = mapcase; f.skipsaved = set(order)
-            f.espok = lambda eo, eu, retn=f.retn, nw=nw: eo == 4 + retn and eu in (4, 4 + 4 * nw)      # original `ret N`; ours cdecl (0) or stdcall (all natural parameters)
+            f.espok = lambda eo, eu, retn=f.retn, nw=nw, own=getattr(f, "ownret", False): eo == 4 + retn and (eu == 4 + retn if own else eu in (4, 4 + 4 * nw))      # original `ret N`; ours cdecl (0) or stdcall (all natural parameters); CT3 ownret: exactly the original's
         return f
+
+
+def _lin_rets(va, size):
+    """`ret N` values of a linear sweep over the ORIGINAL bytes of [va, va + size): orig_ret_pops stops at a jump table (dialog procs: controller_dialog_start_key_capture_cb_4a7310);
+    past va + size (at most 0x40 bytes) the sweep goes on while the code falls through: fnsizes.txt 4a7310 = 1124 ends on `pop ebp`, its `ret 0x10` is at 4a7778"""
+    out, a, last = set(), va, None
+    while a < va + size or (a < va + size + 0x40 and last not in ("ret", "retn", "jmp", "int3", None)):
+        i = next(core.CS.disasm(core.img_read(a, 16), a, 1), None)
+        if i is None: a += 1; last = None; continue
+        if i.mnemonic in ("ret", "retn"): out.add(i.operands[0].imm if i.operands else 0)
+        a += i.size; last = i.mnemonic
+    return out
 
 
 # the original side pops the arguments of indirect (thiscall) calls: wrap core.side / Machine._indirect here (not in core.py: its hash keys the diffemu cache)

@@ -1,0 +1,3 @@
+# cluster_gate.py: rows that are known not EQUAL, by name (not a mask: each stays printed as "known"). Format: <entry> <DIFF|ERROR>  # reason
+fx_update_effects DIFF  # seed 29 "stale x87 stack entry 2", explosion_spawn_fx float adapter, pre-existing (G-C4)
+# uncovered <= N: set from the first gate run (M)
