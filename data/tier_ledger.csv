@@ -1066,7 +1066,7 @@ app_get_app_7e7700,004a9390,tier1,bytes,bytes-reloc,f0f271edce41,a3f344907db7,65
 app_get_app_7e7704,004a9380,tier1,bytes,bytes-reloc,eabb7ac19ca3,a3f344907db7,655e6e552d42,0,0.00,0,0
 app_get_dinput_76ed10,004a4670,tier1,bytes,bytes-reloc,298e530cd3a9,a3f344907db7,655e6e552d42,0,0.00,0,0
 app_get_two_size_pairs,004a34b0,hand,bytes,bytes-reloc,-,a3f344907db7,655e6e552d42,0,0.00,0,0
-app_initialise_on_bootup,004a1710,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,6ba0237cb22b,a3f344907db7,655e6e552d42,200,1.00,0,0
+app_initialise_on_bootup,004a1710,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,a0e0e46c0953,a3f344907db7,655e6e552d42,200,1.00,0,0
 app_initialise_rw_and_camera,004a1590,tier1,bytes,bytes-reloc,c340a02db6ac,a3f344907db7,655e6e552d42,0,0.00,0,0
 app_parse_command_line,004a2d40,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,7ddf6140df58,a3f344907db7,655e6e552d42,134,1.00,0,0
 app_shutdown_resources,00403320,tier1,bytes,bytes-reloc,59e99c7b0223,a3f344907db7,655e6e552d42,0,0.00,0,0

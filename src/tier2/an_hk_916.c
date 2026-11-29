@@ -17,6 +17,10 @@
 /*004a9c90*/ extern int window_create(undefined4 p0, undefined4 p1, undefined4 p2, undefined4 p3);
 /*0076e7e4*/ extern char *g_app_76e7e4;
 extern void mfl_resources_attach(void);
+#if MFL_FIX_CRASHLOG && _MSC_VER >= 1900
+extern void mfl_game_files_check(void);      /* recomp/mfl_resources.c */
+extern volatile long mfl_crashlog_quiet_exit;      /* recomp/mfl_crashlog.c: 1 = no crash report for the coming exit */
+#endif
 /* app_initialise_on_bootup */
 
 /* "'Calling AppInitialiseOnBootup' ... boot sequence" */
@@ -31,6 +35,9 @@ undefined4 __stdcall app_initialise_on_bootup(undefined4 hinstance, undefined4 p
   window_create(hinstance,prev_instance,cmd_line,show_cmd);
 #ifndef MFL_DIFFEMU      /* diffemu-define: MFL_DIFFEMU (the verification object leaves this call out; it is not in MFL.exe) */
   mfl_resources_attach();      /* not in the original: g_app_7e7700 = the user's MFL.exe (resources), recomp/mfl_resources.c */
+#if MFL_FIX_CRASHLOG && _MSC_VER >= 1900
+  mfl_game_files_check();      /* a missing game file or folder: one message box naming them, exit */
+#endif
 #endif
   app_parse_command_line();
 #if MFL_FIX_LANG
@@ -60,6 +67,10 @@ undefined4 __stdcall app_initialise_on_bootup(undefined4 hinstance, undefined4 p
         log_print("Calling HardwareExitApplication\n");
         cursor_show_if_windowed();
         exit_code = window_destroy();
+#if MFL_FIX_CRASHLOG && _MSC_VER >= 1900
+        mfl_crashlog_quiet_exit = step_ok != 0;      /* main loop ran and shutdown done: the CRT's exit(exit_code) is a normal quit (code = last
+                                                        message wParam); app_boot_init failed (0) stays reported */
+#endif
         return exit_code;
       }
     }

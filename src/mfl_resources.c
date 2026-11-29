@@ -23,6 +23,9 @@ typedef void *(__stdcall *load_library_ex_fn)(const char *path, void *file, unsi
 typedef unsigned long (__stdcall *get_env_fn)(const char *name, char *value, unsigned long size);
 typedef void *(__stdcall *get_std_handle_fn)(unsigned long which);
 
+#if MFL_FIX_CRASHLOG && _MSC_VER >= 1900
+extern volatile long mfl_crashlog_quiet_exit;      /* recomp/mfl_crashlog.c: 1 = no crash report for the coming exit */
+#endif
 /*007e7700*/ extern void *g_app_7e7700;      /* resource module handle (window_create, app_get_app_7e7700) */
 
 #define LOAD_LIBRARY_AS_DATAFILE 0x00000002
@@ -112,8 +115,66 @@ void mfl_resources_attach(void)
   } else {
     MessageBoxA(0, text, "Drive to Survive", MB_ICONERROR);
   }
+#if MFL_FIX_CRASHLOG && _MSC_VER >= 1900
+  mfl_crashlog_quiet_exit = 1;      /* told the player already: no crash report */
+#endif
   ExitProcess(1);
 }
+
+#if MFL_FIX_CRASHLOG && _MSC_VER >= 1900
+/* MFL_FIX_CRASHLOG: the game files no start or race can do without, relative to the current folder as the game opens them.  The original
+ * opens a missing one without a check: game_open_piz (automatch_near/an_hk_9703.c) logs "FAILED" in mashed.log and goes on, and the
+ * loads that follow get nothing (clusters/cl_app_boot_init.c: font36, sfx via race_load_common_assets, powerups, Panel, perm, pc.txd;
+ * tier1/ai_load.c ai.piz; automatch_near/an_hk_9440.c reads PERMDICT.RWS from an unchecked stream; an_hk_9212.c / cl_vehicle_model_path.c
+ * the tracks / vehicles folders at race start).  Not listed: the speech language folders (mfl_lang_available) and the movies (may be empty). */
+extern __declspec(dllimport) unsigned long __stdcall GetFileAttributesA(const char *path);
+extern __declspec(dllimport) unsigned long __stdcall GetCurrentDirectoryA(unsigned long size, char *path);
+static const char *const k_required[] = {
+  "TOASTART\\Common\\Font36.piz", "TOASTART\\Common\\AI.piz", "TOASTART\\Common\\SFX.piz", "TOASTART\\Common\\Perm.piz",
+  "TOASTART\\Common\\POWERUPS\\Powerups.piz", "TOASTART\\Common\\PANEL\\Panel.piz", "TOASTART\\PC\\pc.txd",
+  "TOASTART\\TRACKS", "TOASTART\\VEHICLES", "toastaudio\\pc\\audio\\pcdics\\permdict.rws",
+};
+
+static unsigned long text_add(char *text, unsigned long n, unsigned long size, const char *add)
+{
+  while (*add != '\0' && n < size - 1) text[n++] = *add++;
+  text[n] = '\0';
+  return n;
+}
+
+void mfl_game_files_check(void)
+{
+  static char text[2048], dir[PATH_SIZE];
+  void *kernel32 = GetModuleHandleA("kernel32.dll");
+  get_env_fn get_env;
+  unsigned long n, i, missing = 0, written;
+  char nobox[4];
+
+  n = text_add(text, 0, sizeof text, "Some game files or folders are missing, so the game cannot run:\n\n");
+  for (i = 0; i < sizeof k_required / sizeof k_required[0]; i++) {
+    if (GetFileAttributesA(k_required[i]) != 0xffffffffUL) continue;
+    n = text_add(text, n, sizeof text, "    ");
+    n = text_add(text, n, sizeof text, k_required[i]);
+    n = text_add(text, n, sizeof text, "\n");
+    missing++;
+  }
+  if (missing == 0) return;
+  i = GetCurrentDirectoryA(PATH_SIZE, dir);
+  if (i == 0 || i >= PATH_SIZE) dir[0] = '\0';
+  n = text_add(text, n, sizeof text, "\nThe game looks for them in the folder it was started in:\n");
+  n = text_add(text, n, sizeof text, dir);
+  n = text_add(text, n, sizeof text, "\n\nStart the game from its install folder (the one that holds TOASTART and toastaudio), "
+                                     "or copy the missing files there from your installation.\n");
+  get_env = (get_env_fn)GetProcAddress(kernel32, "GetEnvironmentVariableA");
+  if (get_env != 0 && get_env("MFL_TRAP_NOBOX", nobox, sizeof nobox) != 0) {
+    WriteFile(((get_std_handle_fn)GetProcAddress(kernel32, "GetStdHandle"))(STD_ERROR_HANDLE), text, n, &written, 0);
+  } else {
+    MessageBoxA(0, text, "Drive to Survive", MB_ICONERROR);
+  }
+  mfl_crashlog_quiet_exit = 1;      /* told the player: no crash report */
+  ExitProcess(1);
+}
+#endif
 
 #if MFL_FIX_USER_DIR
 /* MFL_FIX_USER_DIR: where a file the game writes lives.  `path` is the name the game opens (relative to the current folder, or the settings

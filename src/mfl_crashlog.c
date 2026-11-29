@@ -7,7 +7,12 @@
  * buffer overrun, heap corruption (0xc0000374, which ntdll hands to WER without the unhandled filter) and fatal app exit already at first
  * chance (vectored handler); a UCRT
  * invalid-parameter stop, a pure virtual call, abort() (SIGABRT); exit / _exit / ExitProcess / TerminateProcess with a code other than 0,
- * through their slots in our own import table.  A normal quit (WinMain returns 0, exit(0)) writes nothing.  After the report every path
+ * through their slots in our own import table.  A normal quit writes nothing: exit(0), and the exit code of a WinMain that ran the main
+ * loop and the whole shutdown sequence (app_initialise_on_bootup sets mfl_crashlog_quiet_exit just before its return; the code is the
+ * wParam of the last window message, e.g. 0xf060 SC_CLOSE after Alt+F4, as in the original); also no report for a start stopped by a
+ * missing-file message (recomp/mfl_resources.c).  After writing the report a message box names its full path and the game's mashed.log
+ * (or says the report could not be written); none for MFL_TRAP_NOBOX, a stack overflow or heap corruption (the box itself needs stack /
+ * heap).  After the report every path
  * ends as it would without this file (the previous filter, the CRT's fail-fast, the real exit), so Windows Error Reporting still sees it.
  * Not caught: __fastfail (int 0x29) never reaches user mode handlers on Windows 8+ (only WER / Event Viewer shows it).
  * Report: UTC time, the exe's PE time stamp (= "Timestamp is" in its .map), reason, code, address as module+offset (the exe is /fixed
@@ -40,8 +45,10 @@ extern __declspec(dllimport) u32 __stdcall GetFileSize(void *h, u32 *high);
 extern __declspec(dllimport) int __stdcall MoveFileExW(const wchar_t *from, const wchar_t *to, u32 flags);
 extern __declspec(dllimport) u32 __stdcall GetModuleFileNameW(void *module, wchar_t *path, u32 size);
 extern __declspec(dllimport) u32 __stdcall GetTempPathW(u32 size, wchar_t *path);
-#if MFL_FIX_USER_DIR
 extern __declspec(dllimport) u32 __stdcall GetEnvironmentVariableW(const wchar_t *name, wchar_t *value, u32 size);
+extern __declspec(dllimport) u32 __stdcall GetFileAttributesW(const wchar_t *path);
+extern __declspec(dllimport) u32 __stdcall GetFullPathNameW(const wchar_t *name, u32 size, wchar_t *path, wchar_t **file_part);
+#if MFL_FIX_USER_DIR
 extern __declspec(dllimport) int __stdcall CreateDirectoryW(const wchar_t *path, void *sa);
 #endif
 extern __declspec(dllimport) void *__stdcall GetModuleHandleW(const wchar_t *name);
@@ -75,6 +82,8 @@ static filter_fn g_prev_filter;
 static void (__cdecl *g_exit)(int), (__cdecl *g_exit2)(int);
 static void (__stdcall *g_exitprocess)(u32);
 static int (__stdcall *g_terminate)(void *, u32);
+static wchar_t g_box[1024], g_full[300], g_log[300];      /* the message box text, the report's full path, mashed.log's path */
+volatile long mfl_crashlog_quiet_exit;      /* 1 = the coming exit / ExitProcess is a normal end (an_hk_916.c, mfl_resources.c): no report */
 
 static void s(const char *t) { while (*t && g_p < g_out + sizeof g_out - 1) *g_p++ = *t++; }
 static void hex(u32 v) { char b[11]; int i; b[0] = '0'; b[1] = 'x'; for (i = 0; i < 8; i++) b[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15]; b[10] = 0; s(b); }
@@ -125,10 +134,11 @@ static void *open_in(u32 n)
   return h;
 }
 
-static void write_report(void)
+static int write_report(void)      /* 1 = written; g_path = the file's path */
 {
   void *h;
   u32 n, done;
+  int ok;
   h = open_in(0);      /* the current directory: the game's own files are there */
   if (h == (void *)-1) {
     n = GetModuleFileNameW(0, g_path, 260);
@@ -156,9 +166,54 @@ static void write_report(void)
     for (done = 0; done < n; done++) g_old[done] = g_path[done];
     h = n != 0 && n < 260 ? open_in(n) : (void *)-1;
   }
-  if (h == (void *)-1) return;
-  WriteFile(h, g_out, (u32)(g_p - g_out), &done, 0);
+  if (h == (void *)-1) return 0;
+  ok = WriteFile(h, g_out, (u32)(g_p - g_out), &done, 0) && done == (u32)(g_p - g_out);
   CloseHandle(h);
+  return ok;
+}
+
+static u32 g_box_n;
+static void wcat(const wchar_t *t) { while (*t && g_box_n < sizeof g_box / sizeof g_box[0] - 1) g_box[g_box_n++] = *t++; g_box[g_box_n] = 0; }
+
+/* mashed.log as log_open_write opens it (mfl_user_path rule: the %LOCALAPPDATA%\MFL copy when it exists, else the current folder's) */
+static int find_log(void)
+{
+  u32 n;
+#if MFL_FIX_USER_DIR
+  static const wchar_t sub[] = L"\\MFL\\mashed.log";
+  u32 i;
+  n = GetEnvironmentVariableW(L"LOCALAPPDATA", g_log, 240);
+  if (n != 0 && n < 240) {
+    for (i = 0; sub[i]; i++) g_log[n + i] = sub[i];
+    g_log[n + i] = 0;
+    if (GetFileAttributesW(g_log) != 0xffffffffUL) return 1;
+  }
+#endif
+  n = GetFullPathNameW(L"mashed.log", 300, g_log, 0);
+  return n != 0 && n < 300 && GetFileAttributesW(g_log) != 0xffffffffUL;
+}
+
+/* after the report file is closed: one box with the paths to attach to a bug report.  user32 only if already loaded (no LoadLibrary
+   in a broken process); a fault inside the box finds g_busy set, so it cannot recurse */
+static void crash_box(int written)
+{
+  int (__stdcall *box)(void *, const wchar_t *, const wchar_t *, u32);
+  void *user32 = GetModuleHandleW(L"user32.dll");
+  wchar_t nobox[4];
+  u32 n;
+  if (GetEnvironmentVariableW(L"MFL_TRAP_NOBOX", nobox, 4) != 0 || user32 == 0) return;
+  box = (int (__stdcall *)(void *, const wchar_t *, const wchar_t *, u32))GetProcAddress(user32, "MessageBoxW");
+  if (box == 0) return;
+  g_box_n = 0;
+  wcat(L"The game stopped because of an error.\n\n");
+  if (written) {
+    n = GetFullPathNameW(g_path, 300, g_full, 0);
+    wcat(L"A crash report was written to:\n");
+    wcat(n != 0 && n < 300 ? g_full : g_path);
+  } else wcat(L"The crash report could not be written (no folder could be written to).");
+  if (find_log()) { wcat(L"\n\nThe game's log file:\n"); wcat(g_log); }
+  wcat(L"\n\nIf you report the problem, please attach these files.");
+  box(0, g_box, L"Mashed: Fully Loaded - MFLng", 0x10 | 0x1000 | 0x10000 /* MB_ICONERROR | MB_SYSTEMMODAL | MB_SETFOREGROUND */);
 }
 
 /* one report; at = fault address or the caller of a hooked function; ctx = the CONTEXT of the fault, or g_ctx (eip / esp / ebp only, report_here) */
@@ -210,7 +265,8 @@ static void report(const char *reason, u32 code, u32 at, const u32 *ctx)
   wine_version = ntdll != 0 ? (const char *(__cdecl *)(void))GetProcAddress(ntdll, "wine_get_version") : 0;
   if (wine_version != 0) { s("  wine "); s(wine_version()); }
   s("\r\n\r\n");
-  write_report();
+  i = (u32)write_report();
+  if (code != 0xc00000fdUL && code != 0xc0000374UL) crash_box((int)i);      /* not after a stack overflow / heap corruption */
 }
 
 /* the CRT / exit paths: no fault context.  esp = the hook's return address slot, so the stack scan starts in the caller's frame; ebp =
@@ -253,9 +309,9 @@ static void __cdecl on_invalid_parameter(const wchar_t *expr, const wchar_t *fn,
   REPORT_HERE("CRT invalid parameter", 0);
   __fastfail(5);      /* FAST_FAIL_INVALID_ARG: what the release UCRT does without a handler */
 }
-static void __cdecl hook_exit(int code) { if (code != 0) REPORT_HERE("exit() with a non-zero code", (u32)code); g_exit(code); }
+static void __cdecl hook_exit(int code) { if (code != 0 && !mfl_crashlog_quiet_exit) REPORT_HERE("exit() with a non-zero code", (u32)code); g_exit(code); }
 static void __cdecl hook_exit2(int code) { if (code != 0) REPORT_HERE("_exit() with a non-zero code", (u32)code); g_exit2(code); }
-static void __stdcall hook_exitprocess(u32 code) { if (code != 0) REPORT_HERE("ExitProcess() with a non-zero code", code); g_exitprocess(code); }
+static void __stdcall hook_exitprocess(u32 code) { if (code != 0 && !mfl_crashlog_quiet_exit) REPORT_HERE("ExitProcess() with a non-zero code", code); g_exitprocess(code); }
 static int __stdcall hook_terminate(void *process, u32 code)
 {
   if (process == (void *)-1 && code != 0) REPORT_HERE("TerminateProcess(self) with a non-zero code", code);
