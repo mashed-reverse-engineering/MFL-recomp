@@ -44,7 +44,13 @@ NOPLAY = frozenset([0x8C80A0 + 0x34 * i + 0x8 for i in range(30)]      # g_menu_
                    + [0x759714, 0x75984C]
                    # render: trail quad words of trail_particle_add_n (RwIm2D buffer 0x843ea0, drawn by trail_particles_render_setup).  The buffer is also the physics
                    # ContactTriangle scratch (0x90 each): these 5 words are its gaps (+0x54 / 58 / 60 / 64 of triangle 0, +0x38 of triangle 1) that no physics reader reads
-                   + [0x843EF4, 0x843EF8, 0x843F00, 0x843F04, 0x843F68])
+                   + [0x843EF4, 0x843EF8, 0x843F00, 0x843F04, 0x843F68]
+                   # FPS18 (agents/fps3_w17/FPS18.md, user-approved): render counter with no reader (vehicle_skidmarks_render and the flamethrower callback only ++ it)
+                   + [0x7EF74C]
+                   # render: the effect trail slot bitmap word that the render frees off screen (effect_trails_render_all); the handles only feed effect functions
+                   + [0x6F1E20]
+                   # render: 16 Im2D quad words in the physics triangle scratch; physics rewrites every word it reads in the same query (car_wheel_contact_update_cb_477170)
+                   + [b + o for b in (0x8448B0, 0x8448CC, 0x8448E8, 0x844904) for o in (0x0, 0x4, 0x8, 0xC)])
 ROW = re.compile(r"^  ([0-9a-f]{8}) (\S+)\s+(\d+)\s+(\d+) ([0-9a-f]{8}) ([0-9a-f]{8}) writes (\d+) maxulp (\S+)")
 D = os.path.join(HERE, "data")
 LISTS = dict(ptr=D + "/state_ptrwords.txt", mask=D + "/state_mask.txt", env=D + "/state_env.txt", sound=D + "/state_sound.txt")
@@ -218,7 +224,7 @@ def selftest():
     assert not gameplay(0x600000, "g_data_7dab90") and not gameplay(0x600000, "frames_total") and not gameplay(0x7EF824, "g_player_inputs+0x4")
     assert not gameplay(0x8C827C, "g_hud_menu_8c81cc+0xb0") and not gameplay(0x8C8278, "g_hud_menu_8c81cc+0xac") and gameplay(0x8C8280, "g_hud_menu_8c81cc+0xb4")
     assert not gameplay(0x8BE838, "g_weapon_ai_8be800+0x38") and not gameplay(0x8BE834, "g_weapon_ai_8be800+0x34") and gameplay(0x8BDCC4, "g_weapon_ai_8bdcc4")
-    assert not gameplay(0x89DE00, "g_gfx_89de00") and len(NOPLAY) == 5692          # 96 (FPS8) + 5660 (FJ1) - 64 (FJ1 voice tables hold the FPS8 entry words)
+    assert not gameplay(0x89DE00, "g_gfx_89de00") and len(NOPLAY) == 5710          # 96 (FPS8) + 5660 (FJ1) - 64 (FJ1 voice tables hold the FPS8 entry words) + 18 (FPS18)
     # FJ1: one new word per group is info, and the planted gameplay neighbour of each group still fails (agents/fj1_w17/notes.md)
     fj1 = [((0x6605A8, "g_vehicle_render_6605a8"), (0x6614EC, "g_vehicle_render_6614ec")),        # tyre marks: .lift of record 0 stays gameplay
            ((0x8C8278, "g_hud_menu_8c81cc+0xac"), (0x8C8274, "g_hud_menu_8c81cc+0xa8")),          # menu .state / .item_id
@@ -228,6 +234,9 @@ def selftest():
            ((0x751B4C, "g_effects_update_751b40+0xc"), (0x7519E4, "g_particles_7519e4")),         # trail active[5] / .batch
            ((0x75984C, "g_particles_7597cc+0x80"), (0x759850, "g_particles_7597cc+0x84")),        # batch 3 +0xc / +0x10
            ((0x843F68, "g_trail_particle_843f0c+0x5c"), (0x843F0C, "g_trail_particle_843f0c"))]   # triangle gap / triangle 0 edge normal (physics reads it)
+    fj1 += [((0x7EF74C, "g_vehicle_render_7ef74c"), (0x7EF750, "g_vehicle_render_7ef750")),         # FPS18: render counter / segment count
+            ((0x6F1E20, "g_gfx_6f1e20"), (0x6F1E24, "g_gfx_6f1e20+0x4")),                           # FPS18: slot bitmap word 0 / word 1
+            ((0x8448BC, "g_trail_particle_843f0c+0x9b0"), (0x8448C0, "g_trail_particle_843f0c+0x9b4"))]   # FPS18: quad word / next word (not in the list)
     for (va, sym), (pva, psym) in fj1:
         assert not gameplay(va, sym) and gameplay(pva, psym), (hex(va), hex(pva))
     m = ROW.match("  008b1038 player_car+0x958                              12   40 3f800000 3f800001 writes 30 maxulp 1")
