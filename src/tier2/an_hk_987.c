@@ -11,6 +11,13 @@
 /*005e64a4*/ extern float k_f_0;
 /*0064d8d0*/ extern float g_hud_bomb_64d8d0;
 /*007ef7f4*/ extern float g_tick_seconds;
+#include "mfl_fix.h"
+#if MFL_FIX_FIXED_STEP
+/*007ef7ec*/ extern float g_frame_seconds;
+#define HUD_DT g_frame_seconds      /* MFL_FIX_FIXED_STEP: drawn once per frame, so the 3 s timer runs on the frame's step time (1/60 s at one step) */
+#else
+#define HUD_DT g_tick_seconds
+#endif
 /*0041a370*/ extern float ai_get_counter();
 /* hud_bomb_timer_text */
 
@@ -32,7 +39,7 @@ void hud_bomb_timer_text(void)
     if (g_hud_bomb_64d8d0 == k_f_0) {
       g_hud_bomb_64d8d0 = 3.0;
     }
-    g_hud_bomb_64d8d0 = g_hud_bomb_64d8d0 - g_tick_seconds;
+    g_hud_bomb_64d8d0 = g_hud_bomb_64d8d0 - HUD_DT;
     if (g_hud_bomb_64d8d0 < k_f_0) {
       g_hud_bomb_64d8d0 = 0.001;
       return;

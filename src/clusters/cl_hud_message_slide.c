@@ -15,6 +15,13 @@
 /*005fb0b8*/ extern undefined4 g_course_5fb0b8;
 /*0064d8dc*/ extern undefined4 g_bomb_64d8dc;
 /*007ef7f4*/ extern float g_tick_seconds;
+#include "mfl_fix.h"
+#if MFL_FIX_FIXED_STEP
+/*007ef7ec*/ extern float g_frame_seconds;
+#define HUD_DT g_frame_seconds      /* MFL_FIX_FIXED_STEP: drawn once per frame, so the slide timer runs on the frame's step time (1/60 s at one step) */
+#else
+#define HUD_DT g_tick_seconds
+#endif
 /* hud_message_slide */
 
 /* "slides the message 0x22B in and out using a timer in the object (+0x10)" */
@@ -26,7 +33,7 @@ void hud_message_slide_n(char *message, int slot_index)
   float y_pos;
   
   phase = *(float *)(message + 0x10) * k_f_0_625;
-  *(float *)(message + 0x10) = *(float *)(message + 0x10) - g_tick_seconds;
+  *(float *)(message + 0x10) = *(float *)(message + 0x10) - HUD_DT;
   y_pos = 80.0;
   if (phase < k_f_0_5) {
     phase = float_1_0 - phase;

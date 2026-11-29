@@ -45,6 +45,14 @@ typedef int WeaponId;
 /*008c86c8*/ extern undefined4 g_car_8c86c8;
 /*008c8720*/ extern undefined4 g_hit_shake;
 /*008c8788*/ extern undefined4 g_car_8c8788;
+#include "mfl_fix.h"
+#if MFL_FIX_FIXED_STEP
+/*007ef7e8*/ extern undefined4 g_frame_ticks;
+/* MFL_FIX_FIXED_STEP: the lesson-4 hold counter and hint cooldown count simulation steps (this frame's g_frame_ticks / 50), not frames */
+#define LESSON_STEPS ((int)g_frame_ticks / 50)
+#else
+#define LESSON_STEPS 1
+#endif
 /* training_hint_labels_update */
 #define HINT_TEXT_KEEP_GOING (0x318)
 #define TRAINING_POWERUP_COUNT (9)
@@ -215,7 +223,11 @@ lesson_4_hints:
   rank_key = (float)scratch;
   car_get_speed(&frame.car_speed,0);
   if (g_app_state_69d1d8 != 0) {
+#if MFL_FIX_FIXED_STEP
+    g_app_state_69d1d8 = (int)g_app_state_69d1d8 > LESSON_STEPS ? g_app_state_69d1d8 - LESSON_STEPS : 0;
+#else
     g_app_state_69d1d8 = g_app_state_69d1d8 + -1;
+#endif
   }
   in_hint_band = false;
   if (((k_f_73_3 < rank_key) && (rank_key < k_f_73_4)) && (k_f_n6 < *(float *)(frame.car_matrix + 0x30))) {
@@ -232,7 +244,7 @@ lesson_4_hints:
       ((g_player_inputs[g_player_slots[0].controller].brake != 0 &&
        (g_player_inputs[g_player_slots[0].controller].accelerate != 0)))) &&
      (g_player_inputs[g_player_slots[0].controller].left != 0)) {
-    g_app_state_69d2c4 = g_app_state_69d2c4 + 1;
+    g_app_state_69d2c4 = g_app_state_69d2c4 + LESSON_STEPS;
   }
   if (((k_f_74 < rank_key) && (rank_key < k_f_77)) && (g_app_state_69cc34 == 0)) {
     g_app_state_69cc34 = 1;

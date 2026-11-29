@@ -2,6 +2,7 @@
 #pragma auto_inline(off)
 #include "mfl_types.h"
 #include "mfl_externs.h"
+#include "mfl_fix.h"
 extern char g_car_damage_65c0c8[];
 extern char g_car_damage_65c0e4[];
 extern char player_car_0__matrices_0_[];
@@ -10,7 +11,13 @@ extern char player_car_0__matrices_0_[];
 int car_deactivate(unsigned int car)
 {
     struct Car *c;
+#if MFL_FIX_FIXED_STEP
+    int t = g_camera_7ef7d8;      /* the elimination time in game time (+50 per step), not the real clock of the frame that ran the step:
+                                     its only readers (race_spawn_cars, team-mode grid) compare these stamps, the order is the same as at one
+                                     step per frame, and the value no longer depends on the frame rate (FPS3 W17) */
+#else
     int t = g_last_frame_ticks;
+#endif
     if (car >= 0x10)
         return 0;
     c = &player_car[car];

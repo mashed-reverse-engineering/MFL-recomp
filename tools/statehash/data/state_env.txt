@@ -7,4 +7,5 @@
 007e7720 1 g_pump_windows_7e7720 | HWND copy (same source; pins_never.txt), writes 0
 0094775c 1 g_data_94775c | HWND copy (same source; pins_never.txt), writes 0
 007dac08 1 g_data_7dac08 | RwaThread handle (RWA stream thread HANDLE, _beginthread in _RwaThreadStart 005c4400; writer rwa_stream_register_common_005b9150 at audio open): f_c2_ctrl_1 f8 vs f_c2_ctrl_2 fc, writes 0 (W15 DAT, agents/dat_w15/notes.md Q1)
+007dab90 1 g_data_7dab90 | RWA voice-manager time stamp (clock: sum of truncated 16.667 ms steps since audio start; data/pins_never.txt "timer values (clock)"): the one word of two VSNAP=3 control runs without FRAMED (307 ms offset, c1_calib.sh rp4 note; output/c1_calibration_2026-11-21.md:19-21, :73) and different by design between frame grids (fpsgrid.sh, lane FPS2-H W17). Unlike the HWND rows it is written every frame: ENV keeps it visible, outside the verdict
 007daca4 1 g_data_7daca4 | RWA stream thread exit semaphore HANDLE (CreateSemaphore via RwaSemaphoreCreate, same writer): f_c2_ctrl_1 f4 vs f_c2_ctrl_2 f8, writes 0 (W15 DAT)

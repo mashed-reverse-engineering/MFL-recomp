@@ -34,6 +34,42 @@
 /*007ef820*/ extern struct PlayerInput g_player_inputs[12];
 /*008c8078*/ extern undefined4 g_training_lesson;
 /*008c86c8*/ extern undefined4 g_car_8c86c8;
+#include "mfl_fix.h"
+#if MFL_FIX_FIXED_STEP
+/*007ef7e8*/ extern undefined4 g_frame_ticks;
+extern int g_mfl_training_hold;      /* an_hk_789.c */
+
+/* MFL_FIX_FIXED_STEP: the lesson dialog's hold, the block of training_mode_update below as it is: clear every digital input of the 12
+   player input slots (stride 0x4c), then (cars != 0) per car: reset physics and scale the velocity by k_f_n0_1 */
+void mfl_training_hold(int cars)
+{
+  byte *input_byte;
+  int car;
+  float vel[3];
+
+  input_byte = &g_player_inputs[0].right;
+  do {
+    ((PlayerInput *)(input_byte + -1))->left = 0;
+    *input_byte = 0;
+    input_byte[1] = 0;
+    input_byte[2] = 0;
+    input_byte[3] = 0;
+    input_byte[4] = 0;
+    input_byte[5] = 0;
+    input_byte[6] = 0;
+    input_byte[7] = 0;
+    input_byte = input_byte + 0x4c;
+  } while ((int)input_byte < (int)&g_player_inputs + 0x391);
+  for (car = 0; cars != 0 && car < 4; car++) {
+    car_reset_physics(car);
+    car_get_velocity_any_mode(vel,car);
+    vel[0] = vel[0] * k_f_n0_1;
+    vel[1] = vel[1] * k_f_n0_1;
+    vel[2] = vel[2] * k_f_n0_1;
+    car_add_velocity(vel,car);
+  }
+}
+#endif
 /* training_mode_update */
 
 /* "Training mode: builds the per lesson text id tables (texts 0x2D6.. 0x312: brake, steering,
@@ -429,6 +465,13 @@ void training_mode_update(void)
       }
     }
   }
+#if MFL_FIX_FIXED_STEP
+  /* MFL_FIX_FIXED_STEP: the hold below is simulation work, once per step: here the inputs always (the frame's poll) and the cars only
+     when the frame has a step; mfl_race_steps_run (an_hk_789.c) repeats both before each further step of the frame. */
+  mfl_training_hold(g_frame_ticks != 0);
+  g_mfl_training_hold = 1;
+  dialog_state = g_car_69d2d8;
+#else
   /* clear every digital input of the 12 player input slots (stride 0x4c) */
   input_byte = &g_player_inputs[0].right;
   do {
@@ -455,6 +498,7 @@ void training_mode_update(void)
     dialog_state = g_car_69d2d8;
     scratch = scratch + 1;
   } while (scratch < 4);
+#endif
   if (g_frontend_state == 0) {
     g_menu_select_pressed = 0;
     g_message_69d6ac = 0;

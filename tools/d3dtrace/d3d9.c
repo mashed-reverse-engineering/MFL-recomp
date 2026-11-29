@@ -20,6 +20,8 @@
  *   sh_seed=<A statehash.bin> sh_seed_k=<K> [sh_seed_from=<frame>] [sh_seed_range=<lo>:<hi>]... [sh_seed_skip=<file>]   mode B re-seed (see seed_frame)
  *   rec=1 | play=<file>   replay file v1: keyboard state per Present + the determinism settings (see rp_step); needs mkbd=
  *   pace=1                with vsnap=3: main-thread Sleeps really sleep (a person can play a recording run at about 60 fps); NOT tested
+ *   vgrid=<num>/<den>     with vsnap=3: frame grid num/den s instead of 16667 us; the vds cursors advance num/den s per Present (see PER_PRES)
+ *   tkey_va=<va> tkey=<from>:<to>:<dik hex>[:1]   keyboard input keyed by the game's step counter (absolute) in race phase 6 (see tk_poll)
  * Everything printed is deterministic: ids are creation order, floats %.9g, no pointers, no times.
  * Build: make (i686-w64-mingw32-gcc). */
 #define WIN32_LEAN_AND_MEAN
@@ -232,6 +234,23 @@ static HRESULT WINAPI h_BeginScene(void *d) {
 static int cfg_sh, cfg_poke_frame = -1; static u32 cfg_sh_base = 0x5fb000, cfg_sh_end = 0x949d64, cfg_sh_delta, cfg_poke_va, cfg_poke_xor;
 static char cfg_sh_out[260] = "statehash.bin";
 static int is_main(void); static int cfg_vsnap;
+/* vgrid=<num>/<den> (lane FPS2-H W17, plan_fps v2 S2): with vsnap=3 the frames start on a num/den s grid (1/30: 2 steps per frame, 1/120: 0 / 1,
+ * 1001/60000: a 59.94 Hz display) instead of the 16667 us grid, and the virtual sound cursors (vds) advance num/den s per Present instead of 1/60 s,
+ * so the audio clock keeps real time.  Unset = the old expressions, bit for bit. */
+static long cfg_vg_num, cfg_vg_den;
+#define PER_PRES(d, rate) (cfg_vg_num ? (d) * (rate) * cfg_vg_num / cfg_vg_den : (d) * (rate) / 60)
+/* tkey (lane FPS2-H W17, T3i): keyboard input keyed by the step counter (tkey_va = g_tick_number) instead of the Present count.
+ * tkey=<from>:<to>:<dik hex>[:1]: key down while the race phase is 6 and from <= tick < to (tick = g_tick_number itself, which the race start resets:
+ * the same step at every grid.  FPS2-PROOF W17: was tick - t0 with t0 = the tick of the first poll in phase 6, which is grid-dependent
+ * (112 at 1/60 s, 113 at 1/30 s: the 2-step frame straddles the phase change), so T2 got its whole script one step late);
+ * a change point a 1/30 s run can see lies at an odd tick (its Presents see odd ticks): fpsgrid.sh uses TK0 + even offsets;
+ * :1 = only in the first frame that polls a tick (at a 1/120 s grid that is the frame without a step: a press shorter than a step);
+ * tkey=<from>:<to>:<dik>:<first>:<period>:<on> = down only while (tick - from) % period < on (a steering pattern in one line).
+ * The tick is read at Present (the steps run after the poll), so every poll of one frame sees the same value.  A :1 press logs
+ * "TKEY tap rel=<r> steps=<steps of that frame>" at the next Present. */
+#define NTK 32
+static struct { int from, to, first, per, on; BYTE dik; } tk[NTK]; static int ntk, tk_first, tk_t0 = -1, tk_tap = -1; static DWORD cfg_tk_va, tk_now = 0xFFFFFFFF;
+static void tk_present(void);
 static int cfg_alock, ato; static volatile LONG nth; static void alock_step(int settle);
 #ifndef VDSSNAP_DEF
 #define VDSSNAP_DEF 0
@@ -309,6 +328,7 @@ static void mstep_frame(void);
 static HRESULT WINAPI h_Present(void *d, const RECT *a, const RECT *b, HWND w, const RGNDATA *c) {
     DWORD ph = 0, rf = 0;
     if (is_main()) mstep_frame();
+    if (is_main() && ntk) tk_present();
     if (!IsBadReadPtr((void *)(uintptr_t)cfg_phase_addr, 4)) ph = *(DWORD *)(uintptr_t)cfg_phase_addr;
     if (cfg_racef_addr && !IsBadReadPtr((void *)(uintptr_t)cfg_racef_addr, 4)) rf = *(DWORD *)(uintptr_t)cfg_racef_addr;
     InterlockedIncrement(&npres);      /* before alock_step: the workers it releases see the new frame's cursor */
@@ -320,7 +340,8 @@ static HRESULT WINAPI h_Present(void *d, const RECT *a, const RECT *b, HWND w, c
         (int)nst_get, (int)nst_play, (int)nst_stop, (int)nst_lock, (int)nst_lockwc);
     if (active) statehash_frame(nframes, ph, rf);      /* before the real Present: the state the frame was drawn from */
     if (cfg_vclock && cfg_vsnap == 2 && is_main()) vt_us = (vt_us / 50000 + 1) * 50000;   /* vsnap=2: every frame starts on a 50 ms grid, a clock-call count that differs inside one frame does not carry over */
-    if (cfg_vclock && cfg_vsnap == 3 && is_main()) vt_us = (vt_us / 16667 + 1) * 16667;   /* vsnap=3 (FPS W17, MFL_FIX_FIXED_STEP runs): a 1/60 s grid and main-thread Sleeps do not move the clock, so every frame lasts exactly one step */
+    if (cfg_vclock && cfg_vsnap == 3 && is_main() && cfg_vg_num) { LONGLONG g = (LONGLONG)cfg_vg_num * 1000000; vt_us = ((vt_us * cfg_vg_den / g + 1) * g + cfg_vg_den - 1) / cfg_vg_den; }   /* vgrid: next point k * num/den s, rounded up (so the next frame finds k + 1) */
+    else if (cfg_vclock && cfg_vsnap == 3 && is_main()) vt_us = (vt_us / 16667 + 1) * 16667;   /* vsnap=3 (FPS W17, MFL_FIX_FIXED_STEP runs): a 1/60 s grid and main-thread Sleeps do not move the clock, so every frame lasts exactly one step */
     HRESULT r = C(HRESULT (WINAPI *)(void *, const RECT *, const RECT *, HWND, const RGNDATA *), 17, d, a, b, w, c);
     if (active) { L("PRESENT %d phase=%u racef=%u draws=%d\n", nframes++, ph, rf, ndraws); fflush(lg); }
     return r;
@@ -664,9 +685,23 @@ static void rp_step(BYTE *buf) {
     for (i = 0; i < 256; i++) { keys[i] = buf[i] & 0x80; if (keys[i]) L(" %x", i); }
     L("\n"); fflush(lg);
 }
+static void tk_present(void) {
+    if (!cfg_tk_va || IsBadReadPtr((void *)(uintptr_t)cfg_tk_va, 4)) return;
+    DWORD t = *(DWORD *)(uintptr_t)cfg_tk_va;
+    if (tk_tap >= 0 && lg) { L("TKEY tap rel=%d steps=%u\n", tk_tap, (unsigned)(t - tk_now)); fflush(lg); }
+    tk_tap = -1; tk_first = t != tk_now; tk_now = t;
+}
+static void tk_poll(BYTE *buf) {
+    if (IsBadReadPtr((void *)(uintptr_t)cfg_phase_addr, 4) || *(DWORD *)(uintptr_t)cfg_phase_addr != 6 || tk_now == 0xFFFFFFFF) return;
+    if (tk_t0 < 0) { tk_t0 = (int)tk_now; if (lg) L("TKEY t0=%d frame=%ld\n", tk_t0, (long)npres); }
+    int rel = (int)tk_now;      /* absolute tick (see the tkey comment); t0 is only logged */
+    for (int i = 0; i < ntk; i++)
+        if (rel >= tk[i].from && rel < tk[i].to && (!tk[i].first || tk_first) && (tk[i].per <= 0 || (rel - tk[i].from) % tk[i].per < tk[i].on)) { buf[tk[i].dik] |= 0x80; if (tk[i].first) tk_tap = rel; }
+}
 static HRESULT WINAPI h_di_GetDeviceState(void *dev, DWORD n, void *buf) {
     HRESULT r = ((HRESULT (WINAPI *)(void *, DWORD, void *))dvt_orig(dev)[9])(dev, n, buf);
     if (dev == ms_dev && n == 256 && ms_key) { if (r < 0) { memset(buf, 0, 256); r = 0; } ((BYTE *)buf)[ms_key] |= 0x80; }
+    if (dev == ms_dev && n == 256 && ntk) { if (r < 0) { memset(buf, 0, 256); r = 0; } tk_poll(buf); }
     if (dev == ms_dev && n == 256 && cfg_play[0]) { r = 0; rp_step(buf); }
     else if (dev == ms_dev && n == 256 && cfg_rec[0] && r >= 0) rp_step(buf);
     return r;
@@ -707,7 +742,7 @@ static HRESULT WINAPI h_dsb_GetCurrentPosition(void *b, DWORD *play, DWORD *writ
     LONG n = npres; InterlockedIncrement(&nvds_read);
     if (dsb[i].last == n) { dsb[i].extra += dsb[i].bps / VDS_STEP_DIV; InterlockedIncrement(&nvds_step); }
     dsb[i].last = n;
-    ULONGLONG a = dsb[i].pos0 + (ULONGLONG)(n - dsb[i].base) * dsb[i].bps / 60 + dsb[i].extra;
+    ULONGLONG a = dsb[i].pos0 + PER_PRES((ULONGLONG)(n - dsb[i].base), dsb[i].bps) + dsb[i].extra;
     DWORD p = (DWORD)(a % dsb[i].size); p -= p % dsb[i].align;
     if (play) *play = p;
     if (write) *write = (p + dsb[i].lead) % dsb[i].size;
@@ -722,7 +757,7 @@ static HRESULT WINAPI h_dsb_GetCurrentPosition(void *b, DWORD *play, DWORD *writ
  * per read without a Present between (a poll loop cannot hang), the same rule as the virtual DirectSound cursor; vdssnap moves it to the next whole 160 ms
  * (= the original's 2-period buffer) counted from its first value at every race-phase change. */
 static struct { int init; LONG base, last; LONGLONG v0, pos0, extra; } dev;
-static LONGLONG dev_now(LONG n) { return dev.pos0 + (LONGLONG)(n - dev.base) * qpf / 60 + dev.extra; }
+static LONGLONG dev_now(LONG n) { return dev.pos0 + PER_PRES((LONGLONG)(n - dev.base), qpf) + dev.extra; }
 static BOOL WINAPI dev_QPC(LARGE_INTEGER *c) {
     EnterCriticalSection(&acs); LONG n = npres;
     if (!dev.init) { dev.init = 1; dev.base = n; dev.last = -1; dev.pos0 = dev.v0 = qpf * 1000; if (lg) L("VDS device clock: ours (mfl_audio_null via GetProcAddress)\n"); }
@@ -741,7 +776,7 @@ static void vds_snap(DWORD ph) {
     EnterCriticalSection(&acs); LONG n = npres;
     if (dev.init) { LONGLONG g = qpf * 160 / 1000, a = dev_now(n); dev.pos0 = dev.v0 + ((a - dev.v0) / g + 1) * g; dev.base = n; dev.extra = 0; dev.last = -1; InterlockedIncrement(&nvds_snap); }
     for (int i = 0; i < NDSB; i++) if (dsb[i].b) {
-        ULONGLONG a = dsb[i].pos0 + (ULONGLONG)(n - dsb[i].base) * dsb[i].bps / 60 + dsb[i].extra;
+        ULONGLONG a = dsb[i].pos0 + PER_PRES((ULONGLONG)(n - dsb[i].base), dsb[i].bps) + dsb[i].extra;
         dsb[i].pos0 = (a / dsb[i].size + 1) * dsb[i].size; dsb[i].base = n; dsb[i].extra = 0; dsb[i].last = -1; InterlockedIncrement(&nvds_snap);
     }
     LeaveCriticalSection(&acs);
@@ -933,6 +968,9 @@ static void cfg_line(char *ln, char *outbuf, int inc) {      /* inc: a "C " line
         else if (!strcmp(ln, "trace")) cfg_trace = (int)strtol(e, 0, 0);
         else if (!strcmp(ln, "statehash")) cfg_sh = (int)strtol(e, 0, 0);
         else if (!strcmp(ln, "vsnap")) cfg_vsnap = (int)strtol(e, 0, 0);
+        else if (!strcmp(ln, "vgrid")) { char *q; long a = strtol(e, &q, 10), b = *q == '/' ? strtol(q + 1, 0, 10) : 0; if (a > 0 && b > 0) { cfg_vg_num = a; cfg_vg_den = b; } }
+        else if (!strcmp(ln, "tkey_va")) cfg_tk_va = (DWORD)strtoul(e, 0, 0);
+        else if (!strcmp(ln, "tkey") && ntk < NTK) { unsigned d = 0; tk[ntk].first = tk[ntk].per = tk[ntk].on = 0; if (sscanf(e, "%d:%d:%x:%d:%d:%d", &tk[ntk].from, &tk[ntk].to, &d, &tk[ntk].first, &tk[ntk].per, &tk[ntk].on) >= 3) { tk[ntk].dik = (BYTE)d; ntk++; } }
         else if (!strcmp(ln, "alock")) cfg_alock = (int)strtol(e, 0, 0);
         else if (!strcmp(ln, "vds")) cfg_vds = (int)strtol(e, 0, 0);
         else if (!strcmp(ln, "vdssnap")) cfg_vdssnap = (int)strtol(e, 0, 0);

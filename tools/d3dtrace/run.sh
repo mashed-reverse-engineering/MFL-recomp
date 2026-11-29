@@ -86,6 +86,11 @@ case $SC in
 esac
 # FRAMED=1 (course:N): race_script.sh prints the menu path as mkbd= / mstep= lines for the proxy (d3d9.c mstep_frame): they go to the cfg, not to play.sh
 grep -E '^(mkbd|mstep)=' $W/script.txt >> $AE/d3dtrace.cfg; sed -i -E '/^(mkbd|mstep)=/d' $W/script.txt
+# lane FPS2-H W17 (plan_fps v2 S2): VGRID=<num>/<den> (with VSNAP=3: frame grid and virtual sound cursor rate, d3d9.c vgrid; e.g. 1/30, 1/120,
+# 1001/60000); TKEYS=<file> of tkey=<from>:<to>:<dik hex>[:1] lines (keyboard keyed by g_tick_number in race phase 6, d3d9.c tk_poll)
+[ -n "$VGRID" ] && echo "vgrid=$VGRID" >> $AE/d3dtrace.cfg
+if [ -n "$TKEYS" ]; then printf 'tkey_va=0x%x\n' $((0x7ef804 + 0x${SA_DELTA:-0})) >> $AE/d3dtrace.cfg; grep '^tkey=' "$TKEYS" >> $AE/d3dtrace.cfg
+  grep -q '^mkbd=' $AE/d3dtrace.cfg || printf 'mkbd=0x%x\n' $((0x770f70 + 0x${SA_DELTA:-0})) >> $AE/d3dtrace.cfg; fi
 # lane replay_w17 (rp4): SH_SEED=<run A's statehash.bin> SH_SEED_K=<K, default 30> [SH_SEED_FROM=<frame>] [SH_SEED_RANGES="lo:hi ..."] = mode B re-seed (d3d9.c seed_frame;
 # SH_SEED_SKIP=<file> (lane replay2_w17, rp5): more words never written, e.g. agents/replay2_w17/xptr.py's cross-build pointer list for whole-image seeding;
 # the pointer words of tools/statehash/data/state_ptrwords.txt are never written).  REPLAY_REC=1 -> <out dir>/replay.txt (replay file v1, d3d9.c rp_step).

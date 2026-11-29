@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""fpsjudge.py <runs dir> <t1|t2|t3|t3c|t3c2|t3i|t3k>: PASS / FAIL of one fpsgrid.sh test (lane FPS2-H W17, plan_fps_2026-11-28_v2.md section 3).
+Compare = statecmp.compare(1/60 s control, other grid, --tick g_tick_number --ftol 0, ptr / mask / env / sound lists) over the RACE WINDOW only
+(FPS2-PROOF W17): from the record where g_tick_number is reset (race start) to the last record before race phase 7; the records before
+the reset are frontend / loading frames (frame-counted menus, wall clock: they differ by grid by design) and phase 7 is the results / cup scene.
+The window is written as <run>/win.bin (first record = full image).  Full report in
+<runs>/<test>.cmp.txt.  A differing word is GAMEPLAY (fails) when it lies in statecmp.DENY_RANGES (cars, vehicles, aibots) or its symbol matches
+statecmp.DENY_NAME or GAME below, unless it is a CLOCK word: one that also differs between fg_t1a and fg_t3c (same steps, only the grid clock
+differs: the race camera sway reads g_last_frame_ticks, cl_camera_update.c:674; trigger / fx timers; original behaviour, wall clock).
+The clock control is REFUSED (every test FAILs, nothing waived) unless every Present of its race window in BOTH runs is exactly 1 step
+(FPS4 W17: the old 59.94 Hz fg_t3c had a 2-step frame, so its words could be step effects).
+A car / vehicle / aibot word (DENY_RANGES) is never waived: any gameplay effect of a clock word shows there.  Every other word = INFO.
+NOPLAY = exact words (not symbols, not ranges) whose every reader is shown to be frontend / audio only (FPS7 + FPS8 W17): they are INFO.
+Steps per Present come from g_tick_number (+1 per step).  --selftest checks the step and word rules on made-up values."""
+import io, os, re, struct, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import statecmp
+
+TICK = 0x7ef804      # g_tick_number
+GAME = re.compile(r"fx|effect|partic|weapon|mine|player|score|course|spline|hud", re.I)
+INPUTS = (0x7EF820, 0x7EF820 + 24 * 0x4C)     # g_player_inputs[12] + g_player_inputs_previous[12]: the frame's records, not state (a tap of a stepless frame sits in the skipped Present)
+# FPS8 W17: words proven unable to affect play (readers named); the other fields of the same records stay gameplay
+NOPLAY = frozenset([0x8C80A0 + 0x34 * i + 0x8 for i in range(30)]      # g_menu_item_anims[30] field +0x8 = ITEM_FADE: menu_items_animate_update writes / reads it, nothing else
+                   + [0x89DE00]                                       # g_gfx_89de00 wipe alpha: only ui_draw_curved_wipe (an_hk_586 uses its address as a loop bound)
+                   + [0x8BDCC0]                                       # voice queue count of table 3 (voice_queue_select_tables): voice_queue_* / sound only
+                   + [0x8BE800 + 0x28 * i + o for i in range(32) for o in (0x8, 0x10)])   # its 32 entries: +0x8 player, +0x10 elapsed (voice_queue_add / advance_timers)
+ROW = re.compile(r"^  ([0-9a-f]{8}) (\S+)\s+(\d+)\s+(\d+) ([0-9a-f]{8}) ([0-9a-f]{8}) writes (\d+) maxulp (\S+)")
+D = os.path.join(HERE, "data")
+LISTS = dict(ptr=D + "/state_ptrwords.txt", mask=D + "/state_mask.txt", env=D + "/state_env.txt", sound=D + "/state_sound.txt")
+
+
+def gameplay(va, sym):
+    if va in NOPLAY or INPUTS[0] <= va < INPUTS[1] or sym.startswith("g_sound"):        # g_sound*: sound timing class (report-only, FPS2-H risk [G]); "car" in g_sound_car_* is not a car
+        return False
+    return any(lo <= va < hi for lo, hi, _ in statecmp.DENY_RANGES) or bool(statecmp.DENY_NAME.search(sym) or GAME.search(sym))
+
+
+def steps(path):
+    """[(phase, steps of the frame)] per Present after the first (pages that did not change carry their value)"""
+    out, last, cur = [], None, None
+    for h, regs, pages in statecmp.records(path):
+        p = (TICK - h["base"]) // statecmp.PAGE
+        if p in pages:
+            cur = struct.unpack_from("<I", pages[p], (TICK - h["base"]) % statecmp.PAGE)[0]
+        if last is not None and cur is not None:
+            out.append((h["phase"], (cur - last) & 0xffffffff))
+        last = cur
+    return out
+
+
+def wsteps(path):
+    """[(phase, steps)] of each race-window Present after the window's first record (same bounds as window(): g_tick_number reset .. phase 7)"""
+    tp, cur = [], None
+    for h, regs, pages in statecmp.records(path):
+        p = (TICK - h["base"]) // statecmp.PAGE
+        if p in pages:
+            cur = struct.unpack_from("<I", pages[p], (TICK - h["base"]) % statecmp.PAGE)[0]
+        tp.append((h["phase"], cur))
+    s = next((i for i in range(1, len(tp)) if tp[i][1] < tp[i - 1][1]), 0)
+    e = next((i for i in range(s, len(tp)) if tp[i][0] >= 7), len(tp))
+    return [(tp[i][0], (tp[i][1] - tp[i - 1][1]) & 0xffffffff) for i in range(s + 1, e)]
+
+
+def one_step(path):
+    """(ok, {steps: Presents}) over the whole race window: ok = at least 100 Presents, every one exactly 1 step"""
+    h = {}
+    for _, s in wsteps(path):
+        h[s] = h.get(s, 0) + 1
+    return set(h) == {1} and h[1] >= 100, h
+
+
+def window(path):
+    """<run>/win.bin: the records from the g_tick_number reset to the last one before phase 7, the first one as a full image"""
+    out = os.path.join(os.path.dirname(path), "win.bin")
+    ticks, phases, mem = [], [], None
+    for h, regs, pages in statecmp.records(path):
+        if mem is None:
+            mem = bytearray(statecmp.PAGE * len(pages))
+        for i, d in pages.items():
+            mem[i * statecmp.PAGE:(i + 1) * statecmp.PAGE] = d
+        ticks.append(struct.unpack_from("<I", mem, TICK - h["base"])[0]); phases.append(h["phase"])
+    s = next((i for i in range(1, len(ticks)) if ticks[i] < ticks[i - 1]), 0)
+    mem = bytearray(len(mem))
+    e = next((i for i in range(s, len(ticks)) if phases[i] >= 7), len(ticks))
+    with open(out, "wb") as f:
+        for n, (h, regs, pages) in enumerate(statecmp.records(path)):
+            if n < s:
+                for i, d in pages.items():
+                    mem[i * statecmp.PAGE:(i + 1) * statecmp.PAGE] = d
+                continue
+            if n >= e:
+                break
+            if n == s:
+                for i, d in pages.items():
+                    mem[i * statecmp.PAGE:(i + 1) * statecmp.PAGE] = d
+                pages = {i: bytes(mem[i * statecmp.PAGE:(i + 1) * statecmp.PAGE]) for i in range(len(mem) // statecmp.PAGE)}
+            f.write(struct.pack("<10I", 0x31464853, h["frame"], h["phase"], h["racef"], len(pages), len(regs), h["img"][0], h["img"][1] - h["img"][0], h["base"], h["delta"]))
+            f.write(b"".join(struct.pack("<2I", lo, hi - lo) for lo, hi in regs))
+            f.write(b"".join(struct.pack("<I", i) + d for i, d in pages.items()))
+    return out
+
+
+def compare(a, b, rep, tick=True, clock=(), hard_only=False):
+    buf = io.StringIO()
+    if tick:
+        a, b = window(a), window(b)
+    statecmp.compare(a, b, out=buf, show=100000, ftol="0", tick="%x" % TICK if tick else None, **LISTS)
+    t = buf.getvalue(); open(rep, "w").write(t)
+    rows = [m for m in map(ROW.match, t.splitlines()) if m]
+    words = {int(m.group(1), 16): m for m in rows}
+    car = lambda va: any(lo <= va < hi for lo, hi, _ in statecmp.DENY_RANGES)
+    hard = lambda va, sym: car(va) or (not hard_only and va not in clock and gameplay(va, sym))
+    gp = [m for va, m in sorted(words.items()) if hard(va, m.group(2))]
+    clk = [m for va, m in sorted(words.items()) if not hard(va, m.group(2)) and va in clock]
+    info = [m for va, m in sorted(words.items()) if not hard(va, m.group(2)) and va not in clock]
+    v = re.search(r"^VERDICT: (\S+)", t, re.M); n = re.search(r"^compared (\d+) frames", t, re.M)
+    return dict(verdict=v.group(1) if v else "NONE", frames=int(n.group(1)) if n else 0, gp=gp, info=info, clk=clk, words=set(words), rep=rep)
+
+
+def show(tag, ok, c, extra):
+    print("%s %s: %s; race window %d Presents, VERDICT %s, gameplay words %d, clock words %d, info words %d (%s)" % (tag, "PASS" if ok else "FAIL", extra, c["frames"], c["verdict"], len(c["gp"]), len(c["clk"]), len(c["info"]), c["rep"]))
+    for m in c["gp"][:12]:
+        print("  GAMEPLAY %s %-40s first %s frames %s A %s B %s maxulp %s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), m.group(8)))
+    for m in c["clk"][:6]:
+        print("  clock    %s %-40s first %s frames %s maxulp %s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(8)))
+    for m in c["info"][:12]:
+        print("  info     %s %-40s first %s frames %s" % (m.group(1), m.group(2), m.group(3), m.group(4)))
+
+
+def taps(run):
+    t = os.path.join(run, "trace.raw")
+    return [int(x) for x in re.findall(r"^TKEY tap rel=-?\d+ steps=(\d+)", open(t, errors="replace").read(), re.M)] if os.path.exists(t) else None
+
+
+def hist(st, phase=6):
+    h = {}
+    for ph, s in st:
+        if ph == phase:
+            h[s] = h.get(s, 0) + 1
+    return h
+
+
+def judge(runs, test):
+    bin_ = lambda tag: os.path.join(runs, tag, "statehash.bin")
+    need = {"t1": ["fg_t1", "fg_t1b"], "t3i": ["fg_t1i", "fg_t3i"], "t3c": ["fg_t1a", "fg_t3c"], "t3c2": ["fg_t1a", "fg_t3c2"], "t3k": ["fg_t1k", "fg_t3k"]}.get(test, ["fg_t1", "fg_" + test])
+    miss = [t for t in need if not os.path.exists(bin_(t))]
+    if miss:
+        print("%s FAIL: missing run(s) %s under %s" % (test.upper(), " ".join(miss), runs)); return 1
+    a, b = need
+    sa, sb = steps(bin_(a)), steps(bin_(b))
+    ha, hb = hist(sa), hist(sb)
+    ok_a = set(ha) <= {1}
+    if test == "t1":
+        c = compare(bin_(a), bin_(b), os.path.join(runs, "t1.cmp.txt"), tick=False)
+        tk = "TKEY t0" in open(os.path.join(runs, a, "trace.raw"), errors="replace").read()
+        ok = c["verdict"] == "IDENTICAL" and ok_a and set(hb) <= {1} and tk and c["frames"] >= 100
+        show("T1", ok, c, "phase-6 steps per Present %s / %s, keyboard script active %s" % (ha, hb, tk)); return 0 if ok else 1
+    want = {"t2": lambda h: set(h) <= {1, 2} and h.get(2, 0) > 10 * h.get(1, 0),
+            "t3": lambda h: set(h) <= {0, 1} and h.get(0, 0) * 3 > h.get(1, 0),
+            "t3c": lambda h: set(h) == {1},
+            "t3c2": lambda h: set(h) <= {0, 1, 2} and h.get(2, 0) + h.get(0, 0) >= 1,
+            "t3i": lambda h: set(h) <= {0, 1} and h.get(0, 0) * 3 > h.get(1, 0),
+            "t3k": lambda h: set(h) <= {0, 1} and h.get(0, 0) * 3 > h.get(1, 0)}[test]
+    clock, cnote = set(), "clock control fg_t1a / fg_t3c missing: no word waived"
+    if os.path.exists(bin_("fg_t1a")) and os.path.exists(bin_("fg_t3c")):
+        (o1, w1), (o3, w3) = one_step(bin_("fg_t1a")), one_step(bin_("fg_t3c"))
+        if not (o1 and o3):
+            print("%s FAIL: clock control REFUSED: race-window steps per Present fg_t1a %s, fg_t3c %s (each run needs >= 100 Presents, all exactly 1 step;"
+                  " a 0- or 2-step frame lets the clock set hide a step effect); rerun fpsgrid.sh t3c with a fresh fg_t1a / fg_t3c" % (test.upper(), w1, w3))
+            return 1
+        cnote = "clock control race-window steps fg_t1a %s fg_t3c %s" % (w1, w3)
+    if test != "t3c" and cnote.startswith("clock control race"):
+        clock = compare(bin_("fg_t1a"), bin_("fg_t3c"), os.path.join(runs, "clock.cmp.txt"), hard_only=True)["words"]
+        cnote = "%s, %d words" % (cnote, len(clock))
+    c = compare(bin_(a), bin_(b), os.path.join(runs, test + ".cmp.txt"), clock=clock, hard_only=test == "t3c")
+    ok = not c["gp"] and c["verdict"] != "UNJUDGED" and c["frames"] >= 100 and ok_a and want(hb)
+    extra = "phase-6 steps per Present control %s, %s %s; %s" % (ha, b, hb, "t3c = the clock control: only car / vehicle / aibot words fail; " + cnote if test == "t3c" else cnote)
+    if test == "t3i":
+        ta, tb = taps(os.path.join(runs, a)), taps(os.path.join(runs, b))
+        tap_ok = bool(ta) and set(ta) == {1} and bool(tb) and 0 in tb
+        extra += "; taps (steps of the tap frame) 1/60 %s, 1/120 %s" % (ta, tb)
+        if os.path.exists(bin_("fg_t1")):
+            d = compare(bin_("fg_t1"), bin_(a), os.path.join(runs, "t3i_input.cmp.txt"), hard_only=True)
+            tap_ok = tap_ok and d["verdict"] == "DIVERGENT"
+            extra += "; fg_t1 vs fg_t1i %s (must be DIVERGENT: the taps reached the game)" % d["verdict"]
+        else:
+            extra += "; fg_t1 missing: input reach not checked"
+        ok = ok and tap_ok
+    show(test.upper(), ok, c, extra)
+    return 0 if ok else 1
+
+
+def selftest():
+    assert gameplay(0x8B06E0 + 0x40, "player_car+0x40") and gameplay(0x600000, "g_effects_update_6af870") and gameplay(0x600000, "g_camera_7ef7d8")
+    assert not gameplay(0x6ad40c, "g_sound_car_6ad230+0x1dc") and gameplay(0x600000, "g_vehicle_render_660578")
+    assert not gameplay(0x600000, "g_data_7dab90") and not gameplay(0x600000, "frames_total") and not gameplay(0x7EF824, "g_player_inputs+0x4")
+    assert not gameplay(0x8C827C, "g_hud_menu_8c81cc+0xb0") and gameplay(0x8C8278, "g_hud_menu_8c81cc+0xac") and gameplay(0x8C8280, "g_hud_menu_8c81cc+0xb4")
+    assert not gameplay(0x8BE838, "g_weapon_ai_8be800+0x38") and gameplay(0x8BE834, "g_weapon_ai_8be800+0x34") and gameplay(0x8BDCC4, "g_weapon_ai_8bdcc4")
+    assert not gameplay(0x89DE00, "g_gfx_89de00") and len(NOPLAY) == 30 + 1 + 1 + 64
+    m = ROW.match("  008b1038 player_car+0x958                              12   40 3f800000 3f800001 writes 30 maxulp 1")
+    assert m and m.group(2) == "player_car+0x958" and m.group(8) == "1"
+    assert hist([(5, 1), (6, 2), (6, 2), (6, 1), (7, 3)]) == {2: 2, 1: 1}
+    import tempfile
+    d = tempfile.mkdtemp(); p = os.path.join(d, "statehash.bin"); base = TICK & ~0xFFF        # one page holding g_tick_number + a page that changes once
+    def rec(ph, tick, pages):
+        b = struct.pack("<10I", 0x31464853, 0, ph, 0, len(pages), 0, 0, 0, base, 0)
+        for i, v in pages:
+            pg = bytearray(4096); struct.pack_into("<I", pg, TICK - base, tick); pg[0] = v
+            b += struct.pack("<I", i) + bytes(pg)
+        return b
+    open(p, "wb").write(rec(5, 9, [(0, 1), (1, 7)]) + rec(5, 0, [(0, 2)]) + rec(6, 1, [(0, 3)]) + rec(7, 2, [(0, 4)]))
+    w = list(statecmp.records(window(p)))
+    assert [h["phase"] for h, _, _ in w] == [5, 6] and sorted(w[0][2]) == [0, 1] and w[0][2][1][0] == 7 and w[0][2][0][0] == 2 and list(w[1][2]) == [0]
+    assert wsteps(p) == [(6, 1)] and one_step(p) == (False, {1: 1})        # 1 step each, but under 100 Presents: refused
+    ok = rec(5, 9, [(0, 1)]) + rec(5, 0, [(0, 2)]) + b"".join(rec(6, t, [(0, 3)]) for t in range(1, 121)) + rec(7, 121, [(0, 4)])
+    open(p, "wb").write(ok); assert one_step(p) == (True, {1: 120})
+    slip = rec(5, 9, [(0, 1)]) + rec(5, 0, [(0, 2)]) + b"".join(rec(6, t + (t > 60), [(0, 3)]) for t in range(1, 121)) + rec(7, 122, [(0, 4)])
+    open(p, "wb").write(slip); assert one_step(p) == (False, {1: 119, 2: 1})       # one 2-step frame (the fg_t3c slip): refused
+    print("fpsjudge selftest OK")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        selftest(); sys.exit(0)
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    sys.exit(judge(sys.argv[1], sys.argv[2]))

@@ -671,7 +671,13 @@ void __cdecl camera_update(int *camera,int force_snap)
       the_look_y = target_y3 - cur_vec_b.y;
       a_look_z = my_target_z - cur_vec_b.z;
       if (g_game_state.option_flags[3] == 0) {
+#if MFL_FIX_FIXED_STEP      /* the sway phase from the game time (3000/s, per step), not the real-time timer (3,000,000/s): the camera decides which
+                                 physics objects get contact triggers (rwp_objects_cull_and_register_triggers frustum test), so a real-time sway made the
+                                 cars depend on the frame rate (FPS2-PROOF2 W17); same rate, 50 per second; only the phase differs */
+        i2 = (uint)g_camera_7ef7d8 / 60;
+#else
         i2 = g_last_frame_ticks / 60000;
+#endif
         cur_blend_inv = (zoom_t + k_f_0_2) / float_5_0;
         tmp_f7 = (float)(int)i2;
         tmp_f7 = tmp_f7 / k_f_420;

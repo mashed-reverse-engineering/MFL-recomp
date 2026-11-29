@@ -28,6 +28,57 @@ extern __declspec(dllimport) int __stdcall WaitMessage(void);
 #define FRAME_TICKS 50000
 #define TICKS_PER_MS 3000
 
+#if MFL_FIX_FIXED_STEP
+/*007ef7e8*/ extern unsigned int g_frame_ticks;
+/*007d2128*/ extern void *RwEngineInstance;
+/*007da6b8*/ extern int g_rp_7da6b8;      /* offset of the random plugin's globals in *RwEngineInstance (RpRandomPluginAttach) */
+/*008c58c0*/ extern undefined4 g_course_arctic_8c58c0;      /* first word of the arctic snow record (course_arctic_cb3, course_arctic_cb3_object_init) */
+#define RANDOM_WORDS 31      /* RpRandom's additive-feedback table (an_codfh_RandomOpen.c DEG_3) */
+#define SNOW_WORDS 19        /* the snow record: init flag, RwMatrix, flags (words 0..0x12) */
+/*00475730*/ extern int get_viewport_camera(int vp);
+/*004d1e10*/ extern struct RwCamera * RwCameraSetViewWindow(struct RwCamera *p0, struct RwV2d *p1);
+
+/* MFL_FIX_FIXED_STEP: the render draws from the simulation's random generator (course_arctic_cb3 snow, the cup scene's spring grid,
+   menu_draw_event_select), so in the original every step is followed by one render's draws.  A frame without a step still renders: its
+   draws and the snow state they decide are put back after it, and the simulation sees the same sequence as at one step per frame.
+   ponytail: a frame with 2+ steps renders once, so the draws of the renders between its steps are missing (arctic, phase 7 cup scene):
+   the random sequence then follows the frame rate there; upgrade = replay those renders' draws after each extra step.
+   The race camera's view window is set by the step only (camera_update -> camera_apply_rotation -> camera_update_view_window), and the race
+   render leaves the 0.8 x 0.8 default window behind (camera_set_default_view_window after the HUD pass).  A frame without a step therefore
+   started its render with the default window: the world was drawn with the wrong field of view, and its BeginUpdate synced the frustum planes
+   that the next step's game logic tests (rwp_objects_cull_and_register_triggers: contact trigger spheres, shadows, dust) to that window.
+   So it starts with the window the last render after a step started with, as at one step per frame. */
+static void render_frame(void)
+{
+  static struct RwCamera *step_camera;      /* the viewport camera and its view window at the start of the last render after a step */
+  static struct RwV2d step_window;
+  struct { unsigned int *table, *fptr, *rptr, *end_ptr; } *rng = (void *)((char *)RwEngineInstance + g_rp_7da6b8), saved;
+  unsigned int table[RANDOM_WORDS], snow[SNOW_WORDS];
+  int i;
+  struct RwCamera *camera = (struct RwCamera *)get_viewport_camera(0);
+
+  if (g_frame_ticks != 0) {
+    step_camera = camera;
+    if (camera != 0) {
+      step_window = RwCamera_viewWindow(camera);
+    }
+    app_state_menu_render();
+    return;
+  }
+  if (camera != 0 && camera == step_camera &&
+      (RwCamera_viewWindow(camera).x != step_window.x || RwCamera_viewWindow(camera).y != step_window.y)) {
+    RwCameraSetViewWindow(camera, &step_window);
+  }
+  saved = *rng;
+  for (i = 0; i < RANDOM_WORDS; i++) table[i] = rng->table[i];
+  for (i = 0; i < SNOW_WORDS; i++) snow[i] = (&g_course_arctic_8c58c0)[i];
+  app_state_menu_render();
+  *rng = saved;
+  for (i = 0; i < RANDOM_WORDS; i++) rng->table[i] = table[i];
+  for (i = 0; i < SNOW_WORDS; i++) (&g_course_arctic_8c58c0)[i] = snow[i];
+}
+#endif
+
 #if MFL_FIX_FPS_CAP
 extern __declspec(dllimport) unsigned int __stdcall timeBeginPeriod(unsigned int period_ms);
 
@@ -87,7 +138,11 @@ int app_main_loop(void)
     frontend_init_menus();
     input_update();
     app_state_frontend_frame();
+#if MFL_FIX_FIXED_STEP
+    render_frame();
+#else
     app_state_menu_render();
+#endif
     debug_keys_and_profile();
     app_frame_wait();
     frame_ticks = timer_ticks() - start;

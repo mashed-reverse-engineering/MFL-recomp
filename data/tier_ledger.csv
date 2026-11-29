@@ -4016,7 +4016,7 @@ trail_reset,004165a0,hand,bytes,bytes-reloc,-,a3f344907db7,37bb6ea45b15,0,0.00,0
 trail_set_param,004162f0,hand,bytes,bytes-reloc,-,a3f344907db7,37bb6ea45b15,0,0.00,0,0
 trail_update,00414790,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,-,a3f344907db7,37bb6ea45b15,200,1.00,0,0
 trail_update_00414f00,00414f00,tier1,bytes,bytes-reloc,fccb650bb37d,a3f344907db7,37bb6ea45b15,0,0.00,0,0
-training_hint_labels_update,0043a2c0,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,-,a3f344907db7,37bb6ea45b15,800,0.71,0,0
+training_hint_labels_update,0043a2c0,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,-,a3f344907db7,37bb6ea45b15,1600,0.78,0,0
 training_lesson_get,00437f10,tier1,bytes,bytes-reloc,773fb4ca1c05,a3f344907db7,37bb6ea45b15,0,0.00,0,0
 training_powerups_setup,00431790,tier1,bytes,bytes-reloc,a78bb1156aae,a3f344907db7,37bb6ea45b15,0,0.00,0,0
 training_text_box_a,00404720,tier1,bytes,bytes-reloc,c7ebaf93866e,a3f344907db7,37bb6ea45b15,0,0.00,0,0

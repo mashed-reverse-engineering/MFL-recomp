@@ -23,61 +23,96 @@
 #if MFL_FIX_FIXED_STEP
 /*007ef820*/ extern struct PlayerInput g_player_inputs[12];
 /*007efce0*/ extern struct PlayerInput g_player_inputs_previous[12];
+/*004a70c0*/ extern int __cdecl controller_present_004a70c0(int controller_index);
+/*004d1f70*/ extern void *CameraSync(void *camera);      /* RW: rebuilds a camera's view matrix, frustum planes and bound box from its frame LTM */
+extern void mfl_training_hold(int cars);      /* cl_training_mode_update.c */
+/*007ef7d8*/ extern int g_camera_7ef7d8;      /* the game-time counter (+50 per step; app_frame_wait adds the frame's steps up front) */
 
 /* MFL_FIX_FIXED_STEP: the input record of each simulation step.  The pads are polled once per frame (controller_poll_player: previous <-
    current, then current), the steps read edges (current set, previous clear).  A frame with one step and no stepless frame before it is
-   left exactly as the original.  Otherwise each step sees previous = the record the step before it saw, and the first step after
-   stepless frames also gets the buttons pressed during them (so a tap shorter than a step is neither lost nor seen twice); the frame's
-   own records are put back after the steps for the per-frame code (menus, pause).  ponytail: a step that writes g_player_inputs itself
-   (none known) loses that write after a multi-step frame. */
-#define INPUT_PLAYERS 12
+   left exactly as the original.  Otherwise the poll is repeated between the steps: each step sees previous = the record as the step before
+   left it and current = the frame's poll, and the first step after stepless frames also gets the buttons pressed during them (so a tap
+   shorter than a step is neither lost nor seen twice); the frame's previous records are put back after the steps for the per-frame code
+   (menus, pause), and a frame whose single step got latched presses makes the next frame's first step take previous from the step
+   too (so the release is seen).  Only the records the poll writes (present pads 0..3) are touched: the AI bots write their own records inside the step
+   (ai_bot_update, ai_bot_stuck_check), and the original keeps those writes from step to step. */
+#define INPUT_PLAYERS 4      /* joypads_poll_frame polls controllers 0..3 only */
 static const unsigned char k_button_bytes[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x07, 0x08, 0x09, 0x0a, 0x0b,
                                                 0x0c, 0x0d, 0x0e, 0x0f, 0x11, 0x13, 0x3f };      /* the byte fields of struct PlayerInput */
 #define BUTTONS ((int)sizeof k_button_bytes)
-static struct PlayerInput frame_inputs[INPUT_PLAYERS], frame_inputs_previous[INPUT_PLAYERS], step_seen[INPUT_PLAYERS];
+static struct PlayerInput frame_inputs[INPUT_PLAYERS], frame_inputs_previous[INPUT_PLAYERS], step_left[INPUT_PLAYERS];
 static unsigned char latched[INPUT_PLAYERS][BUTTONS];
-static int stepless_frames;
+static int stepless_frames, resync;      /* resync: the last frame left the frame's record, not the step's (the latched presses taken out) */
+int g_mfl_training_hold;      /* set by training_mode_update when it held the cars this frame (cl_training_mode_update.c) */
 
-static void inputs_copy(struct PlayerInput *dst, const struct PlayerInput *src)
+/* a frame without the race steps (menus, pause, loads): nothing of the last race frame is carried into the next one */
+static void race_steps_idle(void)
 {
-  int p;
+  int p, b;
 
-  for (p = 0; p < INPUT_PLAYERS; p++) dst[p] = src[p];
+  for (p = 0; p < INPUT_PLAYERS; p++) {
+    step_left[p] = g_player_inputs[p];
+    for (b = 0; b < BUTTONS; b++) latched[p][b] = 0;
+  }
+  stepless_frames = 0;
+  resync = 0;
 }
 
 void mfl_race_steps_run(void)
 {
   int steps = 0 < (int)g_frame_ticks ? (int)((g_frame_ticks - 1U) / RACE_START_CHUNK_TICKS + 1) : 0;
-  int step, p, b, swapped = 0;
+  int step, p, b, polled[INPUT_PLAYERS], first = stepless_frames != 0 || resync != 0, swapped = steps > 1 || first;
 
+  for (p = 0; p < INPUT_PLAYERS; p++) polled[p] = controller_present_004a70c0(p) != 0;
   if (steps == 0) {      /* no step this frame: keep its presses for the next step */
     for (p = 0; p < INPUT_PLAYERS; p++)
-      for (b = 0; b < BUTTONS; b++) latched[p][b] |= ((unsigned char *)&g_player_inputs[p])[k_button_bytes[b]];
+      for (b = 0; polled[p] && b < BUTTONS; b++) latched[p][b] |= ((unsigned char *)&g_player_inputs[p])[k_button_bytes[b]];
     stepless_frames = 1;
+    g_mfl_training_hold = 0;
     return;
   }
-  for (step = 0; step < steps; step++) {
-    if (step != 0 || stepless_frames != 0) {
-      if (!swapped) {
-        inputs_copy(frame_inputs, g_player_inputs);
-        inputs_copy(frame_inputs_previous, g_player_inputs_previous);
-        swapped = 1;
-      }
-      inputs_copy(g_player_inputs_previous, step_seen);
-      inputs_copy(g_player_inputs, frame_inputs);
-      for (p = 0; step == 0 && p < INPUT_PLAYERS; p++)
-        for (b = 0; b < BUTTONS; b++) ((unsigned char *)&g_player_inputs[p])[k_button_bytes[b]] |= latched[p][b];
-    }
-    inputs_copy(step_seen, g_player_inputs);
-    race_start_setup(RACE_START_CHUNK_TICKS);
+  for (p = 0; swapped && p < INPUT_PLAYERS; p++) {
+    frame_inputs[p] = g_player_inputs[p];
+    frame_inputs_previous[p] = g_player_inputs_previous[p];
   }
-  if (swapped) {
-    inputs_copy(g_player_inputs, frame_inputs);
-    inputs_copy(g_player_inputs_previous, frame_inputs_previous);
+  g_camera_7ef7d8 -= (steps - 1) * RACE_START_CHUNK_TICKS;      /* each step sees its own game time (race_set_phase stamps, race time, camera), as at one step per frame */
+  for (step = 0; step < steps; step++) {
+    if (step != 0) g_camera_7ef7d8 += RACE_START_CHUNK_TICKS;
+    if (step != 0 || first) {
+      for (p = 0; p < INPUT_PLAYERS; p++) {
+        if (!polled[p]) continue;
+        g_player_inputs_previous[p] = step_left[p];
+        g_player_inputs[p] = frame_inputs[p];
+        for (b = 0; step == 0 && b < BUTTONS; b++) ((unsigned char *)&g_player_inputs[p])[k_button_bytes[b]] |= latched[p][b];
+      }
+    }
+    if (step != 0 && g_mfl_training_hold != 0) {
+      mfl_training_hold(1);      /* the lesson dialog holds the cars before every step, as training_mode_update does before the frame's first */
+    }
+    if (step != 0 && get_viewport_camera(0) != 0) {
+      /* the viewport camera's frustum planes are rebuilt only by the render's RwCameraBeginUpdate, so at one step per frame a step's
+         frustum tests (rwp_objects_cull_and_register_triggers: kind-10 trigger spheres) see the camera as the step before left it.
+         A later step of this frame gets the same: the planes from the last step's pose and window.  Only this camera is synced, not
+         _rwFrameSyncDirty (other frames and atomic bounds wait for the render, as in the original); the render syncs it again.
+         ponytail: frames whose render re-syncs after the 0.8 default window (training prompt, race message box) gave the 1-step
+         case 0.8-window planes; here they get the race window.  Track that window if those modes show trigger rows. */
+      CameraSync((void *)get_viewport_camera(0));
+    }
+    race_start_setup(RACE_START_CHUNK_TICKS);
+    for (p = 0; p < INPUT_PLAYERS; p++) step_left[p] = g_player_inputs[p];
+  }
+  resync = steps == 1 && stepless_frames != 0;      /* the latched presses are the step's, not the frame's: taken out below */
+  for (p = 0; swapped && p < INPUT_PLAYERS; p++) {
+    if (!polled[p]) continue;
+    g_player_inputs_previous[p] = frame_inputs_previous[p];
+    for (b = 0; resync && b < BUTTONS; b++)
+      if (latched[p][b] != 0 && ((unsigned char *)&frame_inputs[p])[k_button_bytes[b]] == 0)
+        ((unsigned char *)&g_player_inputs[p])[k_button_bytes[b]] = 0;
   }
   for (p = 0; stepless_frames != 0 && p < INPUT_PLAYERS; p++)
     for (b = 0; b < BUTTONS; b++) latched[p][b] = 0;
   stepless_frames = 0;
+  g_mfl_training_hold = 0;
 }
 #endif
 
@@ -102,6 +137,11 @@ undefined4 app_state_frontend_frame(void)
   frame_start_ticks = timer_ticks();
   nop_stub();
   stub_return_zero();
+#if MFL_FIX_FIXED_STEP
+  if (g_app_state != APP_STATE_RACE && g_app_state != APP_STATE_RACE_START) {
+    race_steps_idle();
+  }
+#endif
   /* Per-state dispatch. Each case notes which of menu_update() / message_box_update() it runs. */
   switch(g_app_state) {
   case APP_STATE_MAIN_LOOP_INIT:

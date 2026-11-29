@@ -1,6 +1,7 @@
 // cluster-entries: race_update_common
 /* Installed cluster race_update_common (tools/cluster_install.py from output/cluster_pilot_hb1/race_update_common.c); entries are patched at their original addresses by build_overlay.py --clusters. */
 #include "mfl_tier2.h"
+#include "mfl_fix.h"
 /*00408140*/ extern int fx_update_effects();
 /*0040e590*/ extern int effects_update_frame();
 /*0040f550*/ extern int cars_update_per_frame_setup();
@@ -46,11 +47,11 @@
 void race_update_common_n(uint in_esi)
 
 {
-  float fVar1;
+  float ticks_f;
   int setup_index;
   undefined4 camera_matrix;
   
-  fVar1 = (float)in_esi;
+  ticks_f = (float)in_esi;
   g_tick_seconds = (float)in_esi * k_f_3_3333333en4;
   g_tick_count = in_esi;
   if (g_race_update_652f74 == 0) {
@@ -79,10 +80,12 @@ void race_update_common_n(uint in_esi)
   hud_labels_age_and_fade(0x19);
   hudpanel_countdown_update();
   race_update_by_event_type();
+#if !MFL_FIX_FIXED_STEP
   if (0x3c < (int)g_frame_ticks) {
-    g_menu_wave_time = fVar1 * k_f_3_3333333en4 + g_menu_wave_time;
-    g_last_frame_ticks = (uint)(fVar1 * k_f_1000 + (float)g_last_frame_ticks);
+    g_menu_wave_time = ticks_f * k_f_3_3333333en4 + g_menu_wave_time;
+    g_last_frame_ticks = (uint)(ticks_f * k_f_1000 + (float)g_last_frame_ticks);
   }
+#endif
   g_race_time_ticks = g_race_time_ticks + in_esi;
   if (0xf731400 < (int)g_race_time_ticks) {
     g_race_time_ticks = 0xf731400;
@@ -92,6 +95,17 @@ void race_update_common_n(uint in_esi)
     g_race_clock_b = g_race_clock_b + in_esi;
   }
   effects_update_frame();
+#if MFL_FIX_FIXED_STEP
+  /* MFL_FIX_FIXED_STEP: a frame of N steps (g_frame_ticks = N * 50) advances the step's frame time after the step, not before
+     effects_update_frame: the cars stamp their event-log entries with g_last_frame_ticks (cars_step, car_car_collision) and
+     event_log_flush_new (effects_update_frame) plays only the entries whose time equals it, so advancing it first dropped every
+     collision effect of a multi-step frame, with its RpRandom draws (sparks) and type-6 car damage; the shifted RpRandom stream
+     changed the AI catch-up roll (ai_update_speed_scaling, 1/30 s grid tick 173).  Each step now sees one time, as a frame does at one step. */
+  if (0x3c < (int)g_frame_ticks) {
+    g_menu_wave_time = ticks_f * k_f_3_3333333en4 + g_menu_wave_time;
+    g_last_frame_ticks = (uint)(ticks_f * k_f_1000 + (float)g_last_frame_ticks);
+  }
+#endif
   return;
 }
 

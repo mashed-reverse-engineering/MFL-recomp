@@ -209,11 +209,16 @@ void mfl_load_save_at_boot(void);      /* an_hk_9109.c: gamesave_exists, gamesav
                                    change = 1 step), through the game's own step
                                    loop; button presses are latched per step, the voice-queue timers / sound pump and the game-time counter run per
                                    step; at a steady 60 fps every frame is one step as in the original.  With MFL_FIX_FPS_CAP + MFL_FIX_PREFS the key
-                                   fps_cap sets the limiter (automatch_near/an_hk_621.c, an_hk_789.c, an_hk_9223.c, tier1/debug_keys_and_profile.c,
-                                   clusters/cl_app_main_loop.c; agents/fps_w17/notes.md) */
+                                   fps_cap sets the limiter (automatch_near/an_hk_621.c, an_hk_789.c, an_hk_9223.c, an_hk_618.c, an_hk_987.c,
+                                   tier1/debug_keys_and_profile.c, clusters/cl_app_main_loop.c, cl_camera_update.c, cl_training_mode_update.c,
+                                   cl_hud_message_slide.c, cl_race_update_common.c, car.c; agents/fps_w17/notes.md, agents/fps2_w17/FPS2-PROOF2.md) */
 #define MFL_FIX_FIXED_STEP 0      /* opt-in, not in MFLng.exe (the comment keeps it out of build_mflng.sh / link_ci.sh FIXES=all) */
 #endif
 #if MFL_FIX_FIXED_STEP
+#if !MFL_FIX_DETERMINISTIC_AUDIO_RNG      /* the sound frames of a frame's steps run together, outside the steps (debug_keys_and_profile): their
+                                            random draws would move the simulation's at any frame that is not one step (FPS2-PROOF2 W17) */
+#error "MFL_FIX_FIXED_STEP needs MFL_FIX_DETERMINISTIC_AUDIO_RNG=1"
+#endif
 void mfl_race_steps_run(void);      /* an_hk_789.c: this frame's race_start_setup(50) steps with the input record of each step (also the tutorial loop) */
 #endif
 
