@@ -37,7 +37,8 @@ def defs(path):
     for f in glob.glob(path):
         out += re.findall(r"^(?:[A-Za-z_][\w \*]*?\b)?(\w+)\([^;{]*\)\s*(?:/\*.*?\*/)?\s*\n\s*\{", open(f, errors="replace").read(), re.M)
     return out
-for n in defs(os.path.join(R, "automatch", "*.c")) + defs(os.path.join(R, "tier1", "*.c")): rows.setdefault(n, ("tier1", ["bytes"]))
+for n in defs(os.path.join(R, "automatch", "*.c")) + defs(os.path.join(R, "tier1", "*.c")):
+    if n in sym or fnva.get(n[-8:]) == n or re.search(r"_[0-9a-f]{8}$", n): rows.setdefault(n, ("tier1", ["bytes"]))      # no address = not an original function (static helper or our own code): no byte-identical claim
 av = {}
 ap = os.path.join(HERE, "..", "output", "agent_verify.txt")
 if os.path.exists(ap):

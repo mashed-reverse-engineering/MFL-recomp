@@ -5707,3 +5707,4 @@ rxSkinD3D9AtomicAllInOnePipelineInit 00542cf0
 rpD3D9SkinVertexShaderBeginCallBack 00542c40
 WinMain 004a1710
 WinMainCRTStartup 004b4ba7
+_rwMatrixSetMultFn 004d3780

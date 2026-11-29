@@ -67,7 +67,8 @@ def compute():
             for i, x in enumerate(t):
                 if x == "{":
                     m = re.search(r"(\w+)\(", next((y for y in reversed(t[:i]) if "(" in y and not y[:1].isspace()), ""))
-                    names[k].add(vaof(m.group(1) if m else f[:-2]))
+                    v = vaof(m.group(1) if m else f[:-2])
+                    if re.fullmatch(r"[0-9a-f]{8}", v): names[k].add(v)      # no address = no original function (static helper or our own code)
     for sub, k in (("tier2", "tier2"), ("clusters", "cluster")):
         d = next((x for x in (os.path.join(G, "src", sub), os.path.join(G, "src", "automatch_near" if sub == "tier2" else "clusters")) if os.path.isdir(x)), None)
         fs = [f for f in os.listdir(d) if re.match(r"(an|cl)_.*\.c$", f)] if d else []

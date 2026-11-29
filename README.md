@@ -95,9 +95,9 @@ The numbers below are regenerated with every source drop by `tools/progress.py`.
 | ...replaced but weakly verified or without evidence (low coverage, DIFF, inconclusive, no run on file; see `data/behaviour_evidence.csv`) | 165 | `█░░░░░░░░░░░░░░░░░░░` 6% |
 | ...share of the code bytes | 670,469 B | `████████████████████` 98% |
 | ...of these register-argument clusters | 606 | `████░░░░░░░░░░░░░░░░` 22% |
-| **Published in this repo** (`src/`: tier 1 + automatch + hand-written + tier 2 + clusters, each function once) | 3,124 | `██████████████████████` 112% |
-| ...byte identical (tier 1, automatch, hand-written `MATCH`) | 1,779 | `█████████████░░░░░░░` 64% |
-| ...tier 1, `src/tier1` (1935 files) | 1,431 | `██████████░░░░░░░░░░` 51% |
+| **Published in this repo** (`src/`: tier 1 + automatch + hand-written + tier 2 + clusters, each function once) | 2,614 | `███████████████████░` 94% |
+| ...byte identical (tier 1, automatch, hand-written `MATCH`) | 1,269 | `█████████░░░░░░░░░░░` 45% |
+| ...tier 1, `src/tier1` (1935 files) | 921 | `███████░░░░░░░░░░░░░` 33% |
 | ...automatch, `src/automatch` (5 files) | 5 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | ...hand-written, `src/*.c` (`manifest.txt`) | 381 | `███░░░░░░░░░░░░░░░░░` 14% |
 | ...tier 2, `src/tier2` (1492 files) | 720 | `█████░░░░░░░░░░░░░░░` 26% |
