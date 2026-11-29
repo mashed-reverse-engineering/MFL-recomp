@@ -82,8 +82,8 @@ echo "negtest: $(grep -c '^negtest ok' $W/negtest.txt) negative / positive fixtu
 # all groups passed on a MISS: record the key (computed again: an edit during the run must not be recorded as passed)
 [ $NS = HIT ] || { NK2=$(python3 $T/negtest_key.py --key 2>/dev/null); [ -n "$NK2" ] && [ "$NK2" = "$NKEY" ] && python3 $T/negtest_key.py --store $NK2 "$(readlink -f $W)"; }
 # ---- strict builds (independent of each other; compile jobs inside build_overlay are parallel as well)
-FL=("" "--automatch --bridges" "--automatch --automatch-near --bridges")
-[ -s $T/../src/clusters/enabled.txt ] && FL+=("--automatch --automatch-near --bridges --clusters")      # installed clusters (tools/cluster_install.py): a 4th strict build, only when some are enabled
+FL=("" "--automatch --bridges")      # 2026-11-29: "--automatch --automatch-near --bridges" (no --clusters, never shipped) dropped: near files call helpers that exist only in the cluster files
+[ -s $T/../src/clusters/enabled.txt ] && FL+=("--automatch --automatch-near --bridges --clusters")      # installed clusters (tools/cluster_install.py): the shipped combination, only when some are enabled
 N=${#FL[@]}; KF=$T/../output/gate/strict_ok.key; KO=$T/../output/gate/strict_ok.objs.txt
 KEY=$(python3 $T/strict_key.py "${FL[@]}"); SKIP=
 if [ "${FORCE_STRICT:-0}" != 1 ] && [ "$KEY" = "$(cat $KF 2>/dev/null)" ] && [ -s $KO ] && python3 -I $T/strict_key.py --objs-exist $KO; then
@@ -106,7 +106,9 @@ python3 $T/trapcheck.py --objs $W/b$N/objs.txt --list $T/delink/rw_trap.txt --li
 [ -z "$SKIP" ] && [ -z "$BG" ] && for ((i=1; i<N; i++)); do build $i "${FL[$((i-1))]}"; done
 # ---- the other strict builds' verdicts; the key of a full pass (computed again: an edit during the builds must not be recorded as passed)
 if [ -z "$SKIP" ]; then
-  for j in $(jobs -p); do wait $j; done; for ((i=1; i<N; i++)); do cat $W/b$i.log; done;      # W13 C6: not a bare `wait`: bash 5.2 then also waits for the prefix filter (process substitution, ends only at EOF of check_all's own stdout) = the 1116_2329 hang after trapcheck grep -q "^FAILED" $W/b?.log && { echo FAILED; exit 1; }
+  # W13 C6: not a bare `wait`: bash 5.2 then also waits for the prefix filter (process substitution, ends only at EOF of check_all's own stdout) = the 1116_2329 hang after trapcheck
+  for j in $(jobs -p); do wait $j; done; for ((i=1; i<N; i++)); do cat $W/b$i.log; done
+  grep -q "^FAILED" $W/b?.log && { echo FAILED; exit 1; }      # 2026-11-29: this verdict had slipped into the comment above (a failed smaller build never failed the gate)
   [ "$(python3 $T/strict_key.py "${FL[@]}")" = "$KEY" ] && { mkdir -p $(dirname $KF); cp $W/b$N/objs.txt $KO; echo $KEY > $KF; }
 fi
 # ---- ledgers

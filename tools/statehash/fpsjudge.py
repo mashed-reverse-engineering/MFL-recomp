@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fpsjudge.py <runs dir> <t1|t2|t3|t3c|t3c2|t3i|t3k|t2k>: PASS / FAIL of one fpsgrid.sh test (lane FPS2-H W17, plan_fps_2026-11-28_v2.md section 3).
+"""fpsjudge.py <runs dir> <t1|t2|t3|t3c|t3c2|t3i|t3k|t2k|t2r|e7>: PASS (exit 0) / FAIL (1) / UNCHECKED (2) of one fpsgrid.sh test (lane FPS2-H W17, plan_fps_2026-11-28_v2.md section 3).
 Compare = statecmp.compare(1/60 s control, other grid, --tick g_tick_number --ftol 0, ptr / mask / env / sound lists) over the RACE WINDOW only
 (FPS2-PROOF W17): from the record where g_tick_number is reset (race start) to the last record before race phase 7; the records before
 the reset are frontend / loading frames (frame-counted menus, wall clock: they differ by grid by design) and phase 7 is the results / cup scene.
@@ -9,14 +9,26 @@ statecmp.DENY_NAME or GAME below, unless it is a CLOCK word: one that also diffe
 differs: the race camera sway reads g_last_frame_ticks, cl_camera_update.c:674; trigger / fx timers; original behaviour, wall clock).
 The clock control is REFUSED (every test FAILs, nothing waived) unless every Present of its race window in BOTH runs is exactly 1 step
 (FPS4 W17: the old 59.94 Hz fg_t3c had a 2-step frame, so its words could be step effects).
-A car / vehicle / aibot word (DENY_RANGES) is never waived: any gameplay effect of a clock word shows there.  Every other word = INFO.
+A car / vehicle / aibot word (DENY_RANGES) is never waived: any gameplay effect of a clock word shows there.
+THREE CLASSES (lane R1 W17, plan_repair_2026-11-29_v2 R1, user decision D1): GAMEPLAY = DENY_RANGES, GAME_RANGES (exact stats / score / ranking /
+trigger / event-log extents), DENY_NAME or GAME by name (g_sound* names skip the name rule: "car" in g_sound_car_* is not a car); INFO = exact lists
+only: NOPLAY, INPUTS, the clock set, data/state_sound.txt (statecmp puts those on its SOUND line, they never reach the word rows); UNCLASSIFIED =
+every other differing word.  Verdict: a failed structural check or gameplay > 0 = FAIL (exit 1); else unclassified > 0 = UNCHECKED (exit 2, the
+count per symbol largest first, rows in <runs>/<test>.unclassified.txt); else PASS (exit 0).  UNCHECKED is not a pass.
 NOPLAY = exact words (not symbols, not ranges) whose every reader is shown to be frontend / audio only (FPS7 + FPS8 W17): they are INFO.
-Steps per Present come from g_tick_number (+1 per step).  --selftest checks the step and word rules on made-up values."""
+Steps per Present come from g_tick_number (+1 per step).  --selftest checks the step and word rules on made-up values.
+t2r (lane FPS19 W17): the window is ROUND 2 (win2.bin: the first record after the round-1 phase-7 stay to the next phase >= 7), and both runs must
+stay > 120 ticks in phase 7 with the cup scene on (g_cup_scene_64cbdc = 1), leave it, and the 1/30 s run present one tick parity there.
+e7: prints TK7 for fpsgrid.sh t2r from fg_t1 (same script up to the round end).
+RNG PROBE (lane FPS21 W17): with SA_EXE / SA_DELTA set and runs recorded with SH_END past freeze.c's sh_rng_probe, every test (also
+`fpsjudge.py <runs> probe`) prints the first g_tick_number (from the race start on, both rounds) where the RpRandom fingerprint differs, for the
+frame start probe (after the frame's steps, before its render) and the frame end probe (after the render), with the race phase of each side."""
 import io, os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import statecmp
 
 TICK = 0x7ef804      # g_tick_number
+CUP = 0x64cbdc       # g_cup_scene_64cbdc: 1 once cup_scene_place_object ran (an_ok_002.c)
 GAME = re.compile(r"fx|effect|partic|weapon|mine|player|score|course|spline|hud", re.I)
 INPUTS = (0x7EF820, 0x7EF820 + 24 * 0x4C)     # g_player_inputs[12] + g_player_inputs_previous[12]: the frame's records, not state (a tap of a stepless frame sits in the skipped Present)
 # FPS8 W17: words proven unable to affect play (readers named); the other fields of the same records stay gameplay
@@ -51,15 +63,41 @@ NOPLAY = frozenset([0x8C80A0 + 0x34 * i + 0x8 for i in range(30)]      # g_menu_
                    + [0x6F1E20]
                    # render: 16 Im2D quad words in the physics triangle scratch; physics rewrites every word it reads in the same query (car_wheel_contact_update_cb_477170)
                    + [b + o for b in (0x8448B0, 0x8448CC, 0x8448E8, 0x844904) for o in (0x0, 0x4, 0x8, 0xC)])
+# R1 W17: exact gameplay extents (addresses from src/symbols.txt and the extern comments in src/; review F1).  Waived only by the clock set,
+# like the name rule (g_event_log_time holds timestamps that differ between fg_t1a and fg_t3c); never by NOPLAY (no overlap, selftest)
+GAME_RANGES = [(0x8C8AE0, 0x8C8AE0 + 4 * 0x138, "g_player_stats_race[4] (PlayerStatRecord 0x138)"),
+               (0x8D8B40, 0x8D8B40 + 4 * 4, "player_points[4]"),
+               (0x8C7E30, 0x8C7E34, "leader_index"), (0x8C7E40, 0x8C7E50, "distance_to_leader[4] (= g_distances_update_8c7e44..4c)"),
+               (0x8C7E60, 0x8C7E64, "g_distances_8c7e60"),
+               (0x7106E0, 0x7106E0 + 300 * 0x8C, "g_triggers[300] (Trigger 0x8c)"), (0x71AAF4, 0x71AAF8, "g_trigger_count"),
+               (0x8BD74C, 0x8BD750, "g_collision_triangle_count"),
+               (0x7E7F60, 0x7EAB64 + 256 * 0x40, "g_event_log_head / _type[256] / _time[256] / _param[256] / _args[256] (0x20) / _data[256] (0x40)")]
 ROW = re.compile(r"^  ([0-9a-f]{8}) (\S+)\s+(\d+)\s+(\d+) ([0-9a-f]{8}) ([0-9a-f]{8}) writes (\d+) maxulp (\S+)")
 D = os.path.join(HERE, "data")
 LISTS = dict(ptr=D + "/state_ptrwords.txt", mask=D + "/state_mask.txt", env=D + "/state_env.txt", sound=D + "/state_sound.txt")
 
 
+def car(va):
+    return any(lo <= va < hi for lo, hi, _ in statecmp.DENY_RANGES)
+
+
+def wclass(va, sym, clock=()):
+    """gameplay / clock / info / unclassified of one differing word (R1 W17, D1)"""
+    if car(va):
+        return "gameplay"
+    if va in clock:
+        return "clock"
+    if va in NOPLAY or INPUTS[0] <= va < INPUTS[1]:
+        return "info"
+    if any(lo <= va < hi for lo, hi, _ in GAME_RANGES):
+        return "gameplay"
+    if not sym.startswith("g_sound") and (statecmp.DENY_NAME.search(sym) or GAME.search(sym)):     # "car" in g_sound_car_* is not a car: such words stay unclassified
+        return "gameplay"
+    return "unclassified"
+
+
 def gameplay(va, sym):
-    if va in NOPLAY or INPUTS[0] <= va < INPUTS[1] or sym.startswith("g_sound"):        # g_sound*: sound timing class (report-only, FPS2-H risk [G]); "car" in g_sound_car_* is not a car
-        return False
-    return any(lo <= va < hi for lo, hi, _ in statecmp.DENY_RANGES) or bool(statecmp.DENY_NAME.search(sym) or GAME.search(sym))
+    return wclass(va, sym) == "gameplay"
 
 
 def steps(path):
@@ -96,9 +134,9 @@ def one_step(path):
     return set(h) == {1} and h[1] >= 100, h
 
 
-def window(path):
-    """<run>/win.bin: the records from the g_tick_number reset to the last one before phase 7, the first one as a full image"""
-    out = os.path.join(os.path.dirname(path), "win.bin")
+def window(path, r2=False):
+    """<run>/win.bin: the records from the g_tick_number reset to the last one before phase 7, the first one as a full image (r2: win2.bin, round 2)"""
+    out = os.path.join(os.path.dirname(path), "win2.bin" if r2 else "win.bin")
     ticks, phases, mem = [], [], None
     for h, regs, pages in statecmp.records(path):
         if mem is None:
@@ -109,6 +147,9 @@ def window(path):
     s = next((i for i in range(1, len(ticks)) if ticks[i] < ticks[i - 1]), 0)
     mem = bytearray(len(mem))
     e = next((i for i in range(s, len(ticks)) if phases[i] >= 7), len(ticks))
+    if r2:      # round 2: after the round-1 phase >= 7 stay up to the next one (ticks run on: scen_flags 4096)
+        s = next((i for i in range(e, len(ticks)) if phases[i] < 7), len(ticks))
+        e = next((i for i in range(s, len(ticks)) if phases[i] >= 7), len(ticks))
     with open(out, "wb") as f:
         for n, (h, regs, pages) in enumerate(statecmp.records(path)):
             if n < s:
@@ -127,31 +168,69 @@ def window(path):
     return out
 
 
-def compare(a, b, rep, tick=True, clock=(), hard_only=False):
+def compare(a, b, rep, tick=True, clock=(), hard_only=False, r2=False):
     buf = io.StringIO()
     if tick:
-        a, b = window(a), window(b)
+        a, b = window(a, r2), window(b, r2)
     statecmp.compare(a, b, out=buf, show=100000, ftol="0", tick="%x" % TICK if tick else None, **LISTS)
     t = buf.getvalue(); open(rep, "w").write(t)
     rows = [m for m in map(ROW.match, t.splitlines()) if m]
     words = {int(m.group(1), 16): m for m in rows}
-    car = lambda va: any(lo <= va < hi for lo, hi, _ in statecmp.DENY_RANGES)
-    hard = lambda va, sym: car(va) or (not hard_only and va not in clock and gameplay(va, sym))
-    gp = [m for va, m in sorted(words.items()) if hard(va, m.group(2))]
-    clk = [m for va, m in sorted(words.items()) if not hard(va, m.group(2)) and va in clock]
-    info = [m for va, m in sorted(words.items()) if not hard(va, m.group(2)) and va not in clock]
+    # hard_only (t3c = the clock control itself, the clock set, the t3i input check): only car / vehicle / aibot words fail, every other word is a clock word
+    cls = lambda va, sym: ("gameplay" if car(va) else "clock") if hard_only else wclass(va, sym, clock)
+    by = {k: [] for k in ("gameplay", "clock", "info", "unclassified")}
+    for va, m in sorted(words.items()):
+        by[cls(va, m.group(2))].append(m)
+    unc = by["unclassified"]; urep = rep[:-len(".cmp.txt")] + ".unclassified.txt" if rep.endswith(".cmp.txt") else rep + ".unclassified.txt"
+    if not hard_only:
+        open(urep, "w").write("".join(m.group(0) + "\n" for m in unc))
     v = re.search(r"^VERDICT: (\S+)", t, re.M); n = re.search(r"^compared (\d+) frames", t, re.M)
-    return dict(verdict=v.group(1) if v else "NONE", frames=int(n.group(1)) if n else 0, gp=gp, info=info, clk=clk, words=set(words), rep=rep)
+    return dict(verdict=v.group(1) if v else "NONE", frames=int(n.group(1)) if n else 0, gp=by["gameplay"], info=by["info"], clk=by["clock"], unc=unc,
+                usym=per_symbol(unc), urep=urep, words=set(words), rep=rep)
 
 
-def show(tag, ok, c, extra):
-    print("%s %s: %s; race window %d Presents, VERDICT %s, gameplay words %d, clock words %d, info words %d (%s)" % (tag, "PASS" if ok else "FAIL", extra, c["frames"], c["verdict"], len(c["gp"]), len(c["clk"]), len(c["info"]), c["rep"]))
+def per_symbol(ms):
+    """[(symbol without +0x.., words)] largest first (an array = one row)"""
+    h = {}
+    for m in ms:
+        k = m.group(2).split("+")[0]
+        h[k] = h.get(k, 0) + 1
+    return sorted(h.items(), key=lambda x: (-x[1], x[0]))
+
+
+def verdict(ok, c):
+    """(word, exit code): FAIL 1 = a structural check failed or a gameplay word differs; UNCHECKED 2 = only unclassified words keep it from PASS 0"""
+    if not ok or c["gp"]:
+        return "FAIL", 1
+    return ("UNCHECKED", 2) if c["unc"] else ("PASS", 0)
+
+
+def show(tag, word, c, extra):
+    print("%s %s: %s; race window %d Presents, VERDICT %s, gameplay words %d, unclassified words %d, clock words %d, info words %d (%s)" % (tag, word, extra, c["frames"], c["verdict"], len(c["gp"]), len(c["unc"]), len(c["clk"]), len(c["info"]), c["rep"]))
+    if c["unc"]:
+        print("  UNCLASSIFIED %d words in %d symbols (rows: %s), largest first: %s" % (len(c["unc"]), len(c["usym"]), c["urep"], ", ".join("%s %d" % x for x in c["usym"][:20])))
     for m in c["gp"][:12]:
         print("  GAMEPLAY %s %-40s first %s frames %s A %s B %s maxulp %s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), m.group(8)))
     for m in c["clk"][:6]:
         print("  clock    %s %-40s first %s frames %s maxulp %s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(8)))
     for m in c["info"][:12]:
         print("  info     %s %-40s first %s frames %s" % (m.group(1), m.group(2), m.group(3), m.group(4)))
+
+
+def ph7(path):
+    """round-1 phase-7 stay: (first tick, last tick, g_cup_scene_64cbdc at its end, {tick % 2 of the Presents after the first}, left phase 7) or None"""
+    w, cur = [], [None, None]
+    for h, regs, pages in statecmp.records(path):
+        for k, va in enumerate((TICK, CUP)):
+            p = (va - h["base"]) // statecmp.PAGE
+            if p in pages:
+                cur[k] = struct.unpack_from("<I", pages[p], (va - h["base"]) % statecmp.PAGE)[0]
+        w.append((h["phase"], list(cur)))
+    i = next((i for i, (ph, _) in enumerate(w) if ph == 7), None)
+    if i is None:
+        return None
+    j = next((j for j in range(i, len(w)) if w[j][0] != 7), len(w))
+    return w[i][1][0], w[j - 1][1][0], w[j - 1][1][1], {v[0] % 2 for _, v in w[i + 1:j]}, j < len(w)
 
 
 def taps(run):
@@ -167,13 +246,75 @@ def hist(st, phase=6):
     return h
 
 
+def probe_va():
+    """original VA of freeze.c's sh_rng_probe (ours.map of SA_EXE minus SA_DELTA) or None"""
+    exe, d = os.environ.get("SA_EXE"), os.environ.get("SA_DELTA")
+    if not exe or not d or not os.path.exists(exe[:-4] + ".map"):
+        return None
+    for l in open(exe[:-4] + ".map", errors="replace"):
+        f = l.split()
+        if len(f) >= 3 and f[1] == "_sh_rng_probe":
+            return int(f[2], 16) - int(d, 16)
+    return None
+
+
+def probes(path, va):
+    """({tick: (hash, phase)} frame start, {tick: (hash, phase)} frame end) from the race start (first g_tick_number reset) on; None if not recorded"""
+    st, en, cur, seen, tk, n = {}, {}, {}, False, None, 0
+    for h, regs, pages in statecmp.records(path):
+        for va_, k in ((TICK, "t"), (va, "p")):
+            p = (va_ - h["base"]) // statecmp.PAGE
+            if p in pages:
+                cur[k] = pages[p][(va_ - h["base"]) % statecmp.PAGE:][:24 if k == "p" else 4]
+        if "p" not in cur:
+            continue
+        t = struct.unpack("<I", cur["t"])[0] if "t" in cur else None
+        n += 1
+        if tk is not None and t is not None and t < tk and not seen:
+            seen = n      # the race-start reset
+        tk = t
+        if not seen:
+            continue
+        b0, t0, p0, b1, t1, p1 = struct.unpack("<6I", cur["p"])
+        if p0 >= 5:
+            st.setdefault(t0, (b0, p0))
+        if n > seen and p1 >= 5:
+            en.setdefault(t1, (b1, p1))
+    return (st, en) if n else None
+
+
+def probe_report(a, b):
+    va = probe_va()
+    if va is None:
+        print("RNG PROBE: no _sh_rng_probe in the map of SA_EXE (set SA_EXE / SA_DELTA of an fs17 harness link)"); return
+    pa, pb = probes(a, va), probes(b, va)
+    if not pa or not pb:
+        print("RNG PROBE: sh_rng_probe (orig VA %x) not in the recorded pages (rerun with SH_END past it)" % va); return
+    for k, what in ((0, "frame start (after the steps, before the render)"), (1, "frame end (after the render)")):
+        A, B = pa[k], pb[k]
+        com = sorted(set(A) & set(B))
+        bad = [t for t in com if A[t][0] != B[t][0]]
+        if not bad:
+            print("RNG PROBE %s: %d common ticks, no difference" % (what, len(com))); continue
+        t = bad[0]; ok = [u for u in com if u < t]
+        print("RNG PROBE %s: %d common ticks, %d differ; FIRST tick %d phase A %d B %d (hash A %08x B %08x); last equal tick %s phase %s"
+              % (what, len(com), len(bad), t, A[t][1], B[t][1], A[t][0], B[t][0], ok[-1] if ok else None, A[ok[-1]][1] if ok else None))
+
+
 def judge(runs, test):
     bin_ = lambda tag: os.path.join(runs, tag, "statehash.bin")
-    need = {"t1": ["fg_t1", "fg_t1b"], "t3i": ["fg_t1i", "fg_t3i"], "t3c": ["fg_t1a", "fg_t3c"], "t3c2": ["fg_t1a", "fg_t3c2"], "t3k": ["fg_t1k", "fg_t3k"], "t2k": ["fg_t1k", "fg_t2k"]}.get(test, ["fg_t1", "fg_" + test])
+    if test == "e7":      # TK7 = ~5 s into the round-1 standings, odd (the 1/30 s run presents odd ticks in phase 7)
+        p = ph7(bin_("fg_t1")) if os.path.exists(bin_("fg_t1")) else None
+        if not p:
+            print("E7 FAIL: no phase-7 record in %s (run fpsgrid.sh t1 first)" % bin_("fg_t1")); return 1
+        print("E7: fg_t1 enters phase 7 at tick %d; TK7=%d" % (p[0], p[0] + 301 - (p[0] + 300) % 2)); return 0
+    need = {"t1": ["fg_t1", "fg_t1b"], "t3i": ["fg_t1i", "fg_t3i"], "t3c": ["fg_t1a", "fg_t3c"], "t3c2": ["fg_t1a", "fg_t3c2"], "t3k": ["fg_t1k", "fg_t3k"], "t2k": ["fg_t1k", "fg_t2k"], "t2r": ["fg_t1r", "fg_t2r"], "probe": ["fg_t1r", "fg_t2r"]}.get(test, ["fg_t1", "fg_" + test])
     miss = [t for t in need if not os.path.exists(bin_(t))]
     if miss:
         print("%s FAIL: missing run(s) %s under %s" % (test.upper(), " ".join(miss), runs)); return 1
     a, b = need
+    if test == "probe":
+        probe_report(bin_(a), bin_(b)); return 0
     sa, sb = steps(bin_(a)), steps(bin_(b))
     ha, hb = hist(sa), hist(sb)
     ok_a = set(ha) <= {1}
@@ -181,9 +322,14 @@ def judge(runs, test):
         c = compare(bin_(a), bin_(b), os.path.join(runs, "t1.cmp.txt"), tick=False)
         tk = "TKEY t0" in open(os.path.join(runs, a, "trace.raw"), errors="replace").read()
         ok = c["verdict"] == "IDENTICAL" and ok_a and set(hb) <= {1} and tk and c["frames"] >= 100
-        show("T1", ok, c, "phase-6 steps per Present %s / %s, keyboard script active %s" % (ha, hb, tk)); return 0 if ok else 1
+        word, code = verdict(ok, c)
+        show("T1", word, c, "phase-6 steps per Present %s / %s, keyboard script active %s" % (ha, hb, tk))
+        if c["unc"]:      # plan R1 negative 5: identical runs must not differ; such words are run-to-run noise (rule 24: no mask without the user)
+            print("  T1 RUN-TO-RUN NOISE: %d unclassified words differ between two identical runs: report, do not mask" % len(c["unc"]))
+        return code
     want = {"t2": lambda h: set(h) <= {1, 2} and h.get(2, 0) > 10 * h.get(1, 0),
             "t2k": lambda h: set(h) <= {1, 2} and h.get(2, 0) > 10 * h.get(1, 0),
+            "t2r": lambda h: set(h) <= {1, 2} and h.get(2, 0) > 10 * h.get(1, 0),
             "t3": lambda h: set(h) <= {0, 1} and h.get(0, 0) * 3 > h.get(1, 0),
             "t3c": lambda h: set(h) == {1},
             "t3c2": lambda h: set(h) <= {0, 1, 2} and h.get(2, 0) + h.get(0, 0) >= 1,
@@ -200,9 +346,13 @@ def judge(runs, test):
     if test != "t3c" and cnote.startswith("clock control race"):
         clock = compare(bin_("fg_t1a"), bin_("fg_t3c"), os.path.join(runs, "clock.cmp.txt"), hard_only=True)["words"]
         cnote = "%s, %d words" % (cnote, len(clock))
-    c = compare(bin_(a), bin_(b), os.path.join(runs, test + ".cmp.txt"), clock=clock, hard_only=test == "t3c")
+    c = compare(bin_(a), bin_(b), os.path.join(runs, test + ".cmp.txt"), clock=clock, hard_only=test == "t3c", r2=test == "t2r")
     ok = not c["gp"] and c["verdict"] != "UNJUDGED" and c["frames"] >= 100 and ok_a and want(hb)
     extra = "phase-6 steps per Present control %s, %s %s; %s" % (ha, b, hb, "t3c = the clock control: only car / vehicle / aibot words fail; " + cnote if test == "t3c" else cnote)
+    if test == "t2r":      # fs14 proof: > 2 s of cup scene in both runs, both leave phase 7, one tick parity at 1/30 s (a press both grids see)
+        pa, pb = ph7(bin_(a)), ph7(bin_(b))
+        ok = ok and bool(pa and pb) and pa[1] - pa[0] > 120 and pa[2] == 1 == pb[2] and pa[4] and pb[4] and len(pb[3]) == 1
+        extra += "; ROUND 2 window (win2.bin); phase-7 stay (first tick, last tick, cup scene, parities, left) control %s, %s %s" % (pa, b, pb)
     if test == "t3i":
         ta, tb = taps(os.path.join(runs, a)), taps(os.path.join(runs, b))
         tap_ok = bool(ta) and set(ta) == {1} and bool(tb) and 0 in tb
@@ -214,8 +364,10 @@ def judge(runs, test):
         else:
             extra += "; fg_t1 missing: input reach not checked"
         ok = ok and tap_ok
-    show(test.upper(), ok, c, extra)
-    return 0 if ok else 1
+    word, code = verdict(ok, c)
+    show(test.upper(), word, c, extra)
+    probe_report(bin_(a), bin_(b))
+    return code
 
 
 def selftest():
@@ -239,6 +391,23 @@ def selftest():
             ((0x8448BC, "g_trail_particle_843f0c+0x9b0"), (0x8448C0, "g_trail_particle_843f0c+0x9b4"))]   # FPS18: quad word / next word (not in the list)
     for (va, sym), (pva, psym) in fj1:
         assert not gameplay(va, sym) and gameplay(pva, psym), (hex(va), hex(pva))
+    # R1 W17 (plan_repair_2026-11-29_v2 R1 negatives 1-4): three classes, exact lists only for INFO
+    assert wclass(0x8C8D14, "g_game_8c8d14") == "gameplay"                       # neg 1: g_player_stats_race[1].turbo_used (sh20 t2r) by range, not by name
+    assert wclass(0x7DAB90, "g_data_7dab90") == "unclassified" and wclass(0x600000, "g_data_xxxxxx") == "unclassified"     # neg 2
+    assert wclass(0x843ED8, "g_trail_843ed8") == "unclassified" and wclass(0x843EFC, "g_trail_843efc") == "unclassified"   # neg 3 (sh20 t2)
+    assert wclass(0x843F0C, "g_trail_particle_843f0c") == "gameplay" and wclass(0x843F0C, "g_trail_843f0c") == "unclassified"   # neg 4 (F7): neither name passes
+    assert wclass(0x6AD40C, "g_sound_car_6ad230+0x1dc") == "unclassified" and wclass(0x6AD1EC, "g_sound_frame_6ad1ec") == "unclassified"   # prefix rule gone
+    assert wclass(0x7EF824, "g_player_inputs+0x4") == "info" and wclass(0x89DE00, "g_gfx_89de00") == "info"            # exact lists
+    assert wclass(0x600000, "frames_total", {0x600000}) == "clock" and wclass(0x8B06E0, "player_car", {0x8B06E0}) == "gameplay"   # car never waived
+    assert wclass(0x7E8364, "g_event_log_time", {0x7E8364}) == "clock" and wclass(0x7E8364, "g_event_log_time") == "gameplay"     # range: clock waives it
+    for lo, hi, nm in GAME_RANGES:
+        assert wclass(lo, "g_x") == wclass(hi - 4, "g_x") == "gameplay" and wclass(hi, "g_x") != "gameplay", nm      # exact extents, the next word is outside
+        assert not any(lo <= va < hi for va in NOPLAY), nm
+    assert wclass(0x8C8AE0 + 4 * 0x138, "g_player_stats_result") == "gameplay" and wclass(0x8C8FC4, "g_x") == "unclassified"   # result array: name only
+    fake = lambda va, sym: ROW.match("  %08x %-44s   12   40 3f800000 3f800001 writes 30 maxulp 1" % (va, sym))
+    c0 = dict(gp=[], unc=[]); c1 = dict(gp=[], unc=[fake(0x600000, "g_data_xxxxxx")]); c2 = dict(gp=[fake(0x8C8D14, "g_game_8c8d14")], unc=c1["unc"])
+    assert verdict(True, c0) == ("PASS", 0) and verdict(True, c1) == ("UNCHECKED", 2) and verdict(True, c2) == ("FAIL", 1) and verdict(False, c0) == ("FAIL", 1)
+    assert per_symbol(c1["unc"] + [fake(0x600004, "g_data_xxxxxx+0x4"), fake(0x843ED8, "g_trail_843ed8")]) == [("g_data_xxxxxx", 2), ("g_trail_843ed8", 1)]
     m = ROW.match("  008b1038 player_car+0x958                              12   40 3f800000 3f800001 writes 30 maxulp 1")
     assert m and m.group(2) == "player_car+0x958" and m.group(8) == "1"
     assert hist([(5, 1), (6, 2), (6, 2), (6, 1), (7, 3)]) == {2: 2, 1: 1}
@@ -254,10 +423,18 @@ def selftest():
     w = list(statecmp.records(window(p)))
     assert [h["phase"] for h, _, _ in w] == [5, 6] and sorted(w[0][2]) == [0, 1] and w[0][2][1][0] == 7 and w[0][2][0][0] == 2 and list(w[1][2]) == [0]
     assert wsteps(p) == [(6, 1)] and one_step(p) == (False, {1: 1})        # 1 step each, but under 100 Presents: refused
+    open(p, "wb").write(rec(5, 9, [(0, 1)]) + rec(5, 0, [(0, 2)]) + rec(6, 1, [(0, 3)]) + rec(7, 2, [(0, 4)]) + rec(7, 3, [(0, 5)]) + rec(5, 4, [(0, 6)]) + rec(6, 5, [(0, 7)]) + rec(7, 6, [(0, 8)]))
+    w = list(statecmp.records(window(p, r2=True)))      # FPS19 t2r: round 2 = the records between the two phase-7 stays
+    assert [h["phase"] for h, _, _ in w] == [5, 6] and w[0][2][0][0] == 6 and ph7(p) == (2, 3, None, {1}, True)
     ok = rec(5, 9, [(0, 1)]) + rec(5, 0, [(0, 2)]) + b"".join(rec(6, t, [(0, 3)]) for t in range(1, 121)) + rec(7, 121, [(0, 4)])
     open(p, "wb").write(ok); assert one_step(p) == (True, {1: 120})
     slip = rec(5, 9, [(0, 1)]) + rec(5, 0, [(0, 2)]) + b"".join(rec(6, t + (t > 60), [(0, 3)]) for t in range(1, 121)) + rec(7, 122, [(0, 4)])
     open(p, "wb").write(slip); assert one_step(p) == (False, {1: 119, 2: 1})       # one 2-step frame (the fg_t3c slip): refused
+    def prec(ph, tick, pv):       # FPS21: page 0 = g_tick_number, page 1 = sh_rng_probe at +0x100
+        pg = bytearray(4096); struct.pack_into("<I", pg, TICK - base, tick); pr = bytearray(4096); struct.pack_into("<6I", pr, 0x100, *pv)
+        return struct.pack("<10I", 0x31464853, 0, ph, 0, 2, 0, 0, 0, base, 0) + struct.pack("<I", 0) + bytes(pg) + struct.pack("<I", 1) + bytes(pr)
+    open(p, "wb").write(prec(3, 9, (7, 9, 3, 7, 8, 3)) + prec(5, 0, (1, 0, 5, 7, 9, 3)) + prec(6, 1, (2, 1, 6, 1, 0, 5)))
+    assert probes(p, base + 0x1100) == ({0: (1, 5), 1: (2, 6)}, {0: (1, 5)})
     print("fpsjudge selftest OK")
 
 
