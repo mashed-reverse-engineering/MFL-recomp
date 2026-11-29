@@ -3893,7 +3893,7 @@ spline_read_from_file,004c3cc0,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu
 splitBlock,004f3210,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,4a10bf8b0a61,a3f344907db7,f336ffc718a7,200,1.00,0,0
 split_sectors_reset,0042b1e0,hand,bytes,bytes-reloc,-,a3f344907db7,f336ffc718a7,0,0.00,0,0
 spring_grid_init,0048a610,tier1,bytes,bytes-reloc,a4a0338fa74a,a3f344907db7,f336ffc718a7,0,0.00,0,0
-spring_grid_prepare,0048a680,tier2,compiled+diffemu-INCONCLUSIVE+shadow-never,static,-,a3f344907db7,f336ffc718a7,16,1.00,0,0
+spring_grid_prepare,0048a680,tier2,compiled+diffemu-INCONCLUSIVE+shadow-never,static,-,a3f344907db7,f336ffc718a7,14,1.00,0,0
 spring_grid_reset_constants,0048a060,agent,bytes-standalone+aa3c389ba71c,bytes-reloc,-,a3f344907db7,f336ffc718a7,0,0.00,0,0
 sprite_slots_clear,00487620,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,26e6bd1a220b,a3f344907db7,f336ffc718a7,200,1.00,0,0
 sprite_slots_destroy,004878f0,tier2,compiled+diffemu-EQUAL+shadow-never,diffemu,edb38a550ebe,a3f344907db7,f336ffc718a7,200,1.00,0,0

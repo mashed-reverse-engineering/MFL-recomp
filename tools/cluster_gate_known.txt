@@ -1,3 +1,25 @@
-# cluster_gate.py: rows that are known not EQUAL, by name (not a mask: each stays printed as "known"). Format: <entry> <DIFF|ERROR>  # reason
-fx_update_effects DIFF  # seed 29 "stale x87 stack entry 2", explosion_spawn_fx float adapter, pre-existing (G-C4)
-# uncovered <= N: set from the first gate run (M)
+# cluster_gate.py: rows that are known not EQUAL, by name (not a mask: each stays printed as "known").
+# Format: <entry> <DIFF|ERROR> "<substring of the expected difference message>"  # reason
+# The row counts only while the entry's note contains the substring (callee + kind of difference); no substring or another message = FAIL (CK1, user decision 2026-11-29).
+# Substrings from agents/ct3_w17/out/cg2/cluster_results.csv (HEAD ab9f12aa + cg2, --cached-only, log agents/ct3_w17/logs/run_cg2.log); proofs CT1 = agents/ct1_w17/notes.md, CT2 = agents/ct2_w17/notes.md Part 2, CK1 = agents/ck1_w17/notes.md.
+fx_update_effects DIFF "stale x87 stack entry 2 orig 00000000006486995cc0 ours 000000000053cba144c0"  # seed 29, explosion_spawn_fx float adapter, pre-existing (G-C4)
+gap_4c47c0 DIFF "call trace differs at call 1 (orig 2 calls, ours 2): orig ('RwFrameForAllChildren', (1912602624, ('lit', "  # FNPTR: passes itself as the callback; lit = its entry bytes 4c47c0 (CT1, CK1 dis3.log)
+clump_set_texture DIFF "frame object behind stack pointer argument 1 of call clump_for_all_materials #0 differs at word(s) [0]: orig [('lit', "  # FNPTR: material_set_texture_cb in the callback record (CT1)
+rwa_stream_read_step_005bbda0 DIFF "call trace differs at call 0 (orig 1 calls, ours 1): orig ('_rwaRwStreamCacheReadAsync', (1912602640, ('lit', "  # FNPTR: gap_5bbe60 as async callback, lit = 5bbe60 entry (CT1, CK1 dis3.log)
+gap_5bbe60 DIFF "call trace differs at call 0 (orig 1 calls, ours 1): orig ('_rwaRwStreamCacheReadAsync', (3878734632, ('lit', "  # FNPTR: same call (CT1)
+course_lod_atomic_set_geometries DIFF "call trace differs at call 10 (orig 11 calls, ours 11): orig ('RpLODAtomicSetRange', (16777215, 1128792064, 16777215, 9, "  # ARITY: callee takes 2 args, word 2 = residue (batched add esp,0x38) (CT1)
+menu_layout_build_a DIFF "orig ('ui_draw_curved_wipe', (0, 0, 1140850688, 1140850688, 0, 0, 0, 0, 0, 255, 4294967295, 0), ()) ours ('ui_draw_curved_wipe', (0, 0, 1140850688, 1140850688, 0, 0, 0, 0, 0, 255, 1140850688, 2130706432)"  # ARITY: 10 params, words 10,11 residue (CT1)
+car_wheel_contact_update DIFF "callee car_wheels_vs_triangles stores through argument 4 pointing into read-only memory (code) in the original only"  # ARITY: callee takes 2 args, word 4 = residue 0x477170 (CT1)
+menu_update DIFF "orig ('movie_poll_and_set_surface_b', (0, 591751049), ()) ours ('movie_poll_and_set_surface_b', (0, 878082192), ())"  # ARITY: 1 param, word 1 residue (CT1)
+weapon_flashbang_units_release DIFF "call trace differs at call 5 (orig 27 calls, ours 8): orig ('flashunit_state_clear', (), (3118914646,)) ours ('flashunit_state_clear', (), (6970672,))"  # STUBREG: 460530 keeps eax, orig loop 4607a0 reuses it (CT1, CK1 dis.log)
+career_event_set_progress DIFF "eax orig 00000001 ours 00000000 | call trace differs at call 0 (orig 1 calls, ours 0): orig ('default', (), ()) ours -"  # SYMLABEL: switch default 0x436162 named "default" (recomp/symbols.txt) (CT1)
+camera_race_setup DIFF "call trace differs at call 34 (orig 35 calls, ours 35): orig ('indirect 0043a800', (), (None, 0)) ours ('__security_check_cookie'"  # STATIC: race_code_generate (static in the file) = chunk 43a800, stubbed on orig side only (CT1)
+gamesave_cb_dispatch_b DIFF "call trace differs at call 0 (orig 1 calls, ours 0): orig ('indirect 0040c1c0', (), (None, 0)) ours -"  # CHUNK: 40c1c0 = the function's own LOAD case chunk before its entry 40c200 (output/gap/gap_segments.csv), stubbed on orig side (CK1)
+results_screen_draw DIFF "orig ('ui_draw_framed_rect', (1114636288, 1125384192, 1141309440, 1104150528), (1114636288,)) ours ('ui_draw_framed_rect', (1114636288, 1125384192, 1141309440, 1104150528), (0,))"  # BYTEREG: 434e60 mov bl,al then eax reloaded (CT1, CK1 dis.log)
+menu_panel_draw_69c9b8 DIFF "orig ('ui_rt2d_text_draw', (0, 1134231552, 1065353216, 83886079, 1060320051, 0), ()) ours ('ui_rt2d_text_draw', (1, 1134231552"  # UNINIT: 435176 esi = unwritten local [frame+8] (CT1, CK1 dis2.log)
+course_place_powerups_from_clump DIFF "call trace differs at call 67 (orig 91 calls, ours 91): orig ('FUN_004c52b0', (0, 0, 0), ()) ours ('FUN_004c52b0', (33, 0, 0), ())"  # OOB: atomics[32] read past its end on both sides, same text in output/cluster_pilot9 (CT1)
+car_car_collision DIFF "memory: 8 bytes differ: 007e8b7c a5/33, 007e8b7d a5/db, 007e8b7e a5/ba, 007e8b7f a5/b7, 007e8b80 a5/33"  # residue: g_event_log_args w18/w1c garbage on both sides (47956d/479583), no reader (CT2 #4)
+camera_update DIFF "call trace differs at call 26 (orig 66 calls, ours 63): orig ('car_current_matrix', ('S', 0), ()) ours ('player_rank_key', (0,), ())"  # NaN input only: g_tick_seconds 7ef7f4 patched 0xffffffff, fcomp unordered at 4502de (CT2 #5)
+sound_volume_to_directsound_db ERROR "symbol _g_movie_video"  # REPLACED: mfl_video backend, no original symbol (CT1)
+movie_renderer_create ERROR "symbol _mfl_video_open"  # REPLACED: no original symbol (CT1)
+uncovered <= 1  # rwa_dxaudio_out (no thunk, no pilot spec line)

@@ -53,8 +53,8 @@ void course_arctic_cb3(void)
    followed by these draws (FPS16 W17: at 30 fps the AI's turbo_used rolls, player_stat_add_turbo_used, came out different).
    mfl_race_steps_run (an_hk_789.c) calls this before each further step of a frame: the draws and snow-state changes of the last
    render's calls, without drawing (the quad, its frustum test and g_course_arctic_8c590c, the cb10 glow alpha, are render only).
-   ponytail: the count is the last render's, so the first race frame after another screen replays 0 calls; the cup scene's draws
-   (phase 7) are not replayed (render_frame, cl_app_main_loop.c). */
+   ponytail: the count is the last render's, so the first race frame after another screen replays 0 calls (the cup scene's draws:
+   mfl_cup_scene_replay, an_hk_586.c). */
 void mfl_arctic_snow_replay(void)
 {
   int i;

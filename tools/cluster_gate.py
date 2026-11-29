@@ -7,7 +7,8 @@
   run <out dir> [--jobs N] [--roots a,b] [--cached-only]
                                 diffemu --cluster per root in N worker processes (default 3; one failing root does not stop the others) -> <out>/cluster_results.csv,
                                 full output <out>/w<i>/log.txt; exit 1 on a DIFF or ERROR that
-                                tools/cluster_gate_known.txt does not name, or on more uncovered roots than its 'uncovered <= N' line.  INCONCLUSIVE warns.
+                                tools/cluster_gate_known.txt does not name with that verdict AND an expected-message substring found in the row's note
+                                (CK1: a row without the substring, or a note that does not contain it, FAILs), or on more uncovered roots than its 'uncovered <= N' line.  INCONCLUSIVE warns.
                                 --cached-only: a cl compile raises (lane runs: no VC7 container), the root counts as ERROR 'not cached'."""
 import csv, glob, os, re, shutil, sys, time
 T = os.path.dirname(os.path.abspath(__file__)); R = os.path.dirname(T); C = R + "/src/clusters"
@@ -49,11 +50,13 @@ def gen(out):
     print("cluster_gate: %d by-name entries, %d roots in cluster mode, uncovered %d" % (len(names), len(spec), len(unc)))
 
 def known():
+    """cluster_gate_known.txt rows: '<entry> <DIFF|ERROR> "<substring of the expected note>"  # reason' -> {entry: (verdict, substring or None)}; 'uncovered <= N'"""
     k, mx = {}, None
     for l in open(T + "/cluster_gate_known.txt"):
-        l = l.split("#")[0].split()
-        if l[:2] == ["uncovered", "<="]: mx = int(l[2])
-        elif len(l) >= 2: k[l[0]] = l[1]
+        if l.startswith("#") or not l.strip(): continue
+        m = re.match(r'(\S+)\s+(DIFF|ERROR)\b(?:\s+"([^"]+)")?', l)      # the quoted substring is matched before the '# reason', so it may contain '#'
+        if l.split()[:2] == ["uncovered", "<="]: mx = int(l.split()[2])
+        elif m: k[m.group(1)] = (m.group(2), m.group(3))
     return k, mx
 
 def worker(wd, cached):
@@ -95,8 +98,9 @@ def run(out, roots, cached, jobs):
     for r in rows:
         v = r["verdict"]
         if v in ("DIFF", "ERROR"):
-            ok = kn.get(r["name"]) == v; bad += not ok
-            print("%s %s %s (cluster %s)%s" % ("known" if ok else "FAIL", v, r["name"], r["cluster"], "" if ok else ": " + r["note"][:120]))
+            kv, ks = kn.get(r["name"], (None, None)); ok = kv == v and ks is not None and ks in r["note"]; bad += not ok      # CK1: known only while the message matches
+            why = "" if kv != v else " [known row has no expected-message substring]" if ks is None else " [known row expects %r]" % ks[:80]
+            print("%s %s %s (cluster %s)%s" % ("known" if ok else "FAIL", v, r["name"], r["cluster"], "" if ok else why + ": " + r["note"][:120]))
         elif v != "EQUAL": print("warn %s %s (cluster %s): %s" % (v, r["name"], r["cluster"], r["note"][:120]))
     with open(out + "/cluster_results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, ["cluster", "name", "verdict", "cases", "coverage_orig", "coverage_ours", "secs", "note"]); w.writeheader(); w.writerows(rows)

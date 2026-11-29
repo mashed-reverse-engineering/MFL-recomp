@@ -23,7 +23,28 @@ INPUTS = (0x7EF820, 0x7EF820 + 24 * 0x4C)     # g_player_inputs[12] + g_player_i
 NOPLAY = frozenset([0x8C80A0 + 0x34 * i + 0x8 for i in range(30)]      # g_menu_item_anims[30] field +0x8 = ITEM_FADE: menu_items_animate_update writes / reads it, nothing else
                    + [0x89DE00]                                       # g_gfx_89de00 wipe alpha: only ui_draw_curved_wipe (an_hk_586 uses its address as a loop bound)
                    + [0x8BDCC0]                                       # voice queue count of table 3 (voice_queue_select_tables): voice_queue_* / sound only
-                   + [0x8BE800 + 0x28 * i + o for i in range(32) for o in (0x8, 0x10)])   # its 32 entries: +0x8 player, +0x10 elapsed (voice_queue_add / advance_timers)
+                   + [0x8BE800 + 0x28 * i + o for i in range(32) for o in (0x8, 0x10)]    # its 32 entries: +0x8 player, +0x10 elapsed (voice_queue_add / advance_timers)
+# FJ1 W17 (agents/fj1_w17/notes.md: every row with its readers; user rule 2026-11-29: exact words / exact struct fields, visual / sound / frontend only)
+                   # render: g_vehicle_render_660570[4][3] (last tyre-mark query position) + TyreMarkSet g_game_6605a0[4] (stride 0xf54) .mark[64] (+0..+0xf00)
+                   # and .count (+0xf40): written / read only by vehicle_tyre_marks_collect_triangles and vehicle_tyre_marks_render (both from vehicle_render)
+                   + [0x660570 + 4 * i for i in range(12)]
+                   + [0x6605A0 + 0xF54 * v + o for v in range(4) for o in list(range(0, 0xF00, 4)) + [0xF40]]
+                   # frontend: g_menu_item_anims[30].state (+0x4): menu_items_animate_update / menu_update (menu input and fade), frontend_draw, mfl_settings_menu
+                   + [0x8C80A0 + 0x34 * i + 0x4 for i in range(30)]
+                   # sound: g_car_6aaf64[4] voice idle counters (player_voice_counter_increment -> voice_queue_player_update) + g_weapon_6aaf74 (sound_tick_counter_increment)
+                   + [0x6AAF64, 0x6AAF68, 0x6AAF6C, 0x6AAF70, 0x6AAF74]
+                   # sound: the 4 voice queue tables (32 entries x 0x28, voice_queue_select_tables): read only by voice_queue_* / player_voice_counter_increment
+                   + [t + 4 * i for t in (0x8BD7C0, 0x8BDCE0, 0x8BE220, 0x8BE800) for i in range(32 * 10)]
+                   # render: particles_add emitter staging (size 6c50c8, vec2 6c50cc/d0, position 6c5118..20): only reader particles_add -> ParticlePool -> particles_flush (PTank)
+                   + [0x6C50C8, 0x6C50CC, 0x6C50D0, 0x6C5118, 0x6C511C, 0x6C5120]
+                   # render: FxTrailSystem g_particles_7519e4[4] (stride 0x1e8) history / active / age / lifetime / fade / part (+0x4..+0x1e0; not .batch, not +0x1e0):
+                   # fx_trail_batches_update, fx_explosion_spawn (own guard), effects reset / init
+                   + [0x7519E4 + 0x1E8 * s + o for s in range(4) for o in range(0x4, 0x1E0, 4)]
+                   # render: particle batch records 0 / 3 (0x759708 + n * 0x68) +0xc strip count: particle_batch_*, fx_system_flush, fx_ribbon_flush_spline
+                   + [0x759714, 0x75984C]
+                   # render: trail quad words of trail_particle_add_n (RwIm2D buffer 0x843ea0, drawn by trail_particles_render_setup).  The buffer is also the physics
+                   # ContactTriangle scratch (0x90 each): these 5 words are its gaps (+0x54 / 58 / 60 / 64 of triangle 0, +0x38 of triangle 1) that no physics reader reads
+                   + [0x843EF4, 0x843EF8, 0x843F00, 0x843F04, 0x843F68])
 ROW = re.compile(r"^  ([0-9a-f]{8}) (\S+)\s+(\d+)\s+(\d+) ([0-9a-f]{8}) ([0-9a-f]{8}) writes (\d+) maxulp (\S+)")
 D = os.path.join(HERE, "data")
 LISTS = dict(ptr=D + "/state_ptrwords.txt", mask=D + "/state_mask.txt", env=D + "/state_env.txt", sound=D + "/state_sound.txt")
@@ -195,9 +216,20 @@ def selftest():
     assert gameplay(0x8B06E0 + 0x40, "player_car+0x40") and gameplay(0x600000, "g_effects_update_6af870") and gameplay(0x600000, "g_camera_7ef7d8")
     assert not gameplay(0x6ad40c, "g_sound_car_6ad230+0x1dc") and gameplay(0x600000, "g_vehicle_render_660578")
     assert not gameplay(0x600000, "g_data_7dab90") and not gameplay(0x600000, "frames_total") and not gameplay(0x7EF824, "g_player_inputs+0x4")
-    assert not gameplay(0x8C827C, "g_hud_menu_8c81cc+0xb0") and gameplay(0x8C8278, "g_hud_menu_8c81cc+0xac") and gameplay(0x8C8280, "g_hud_menu_8c81cc+0xb4")
-    assert not gameplay(0x8BE838, "g_weapon_ai_8be800+0x38") and gameplay(0x8BE834, "g_weapon_ai_8be800+0x34") and gameplay(0x8BDCC4, "g_weapon_ai_8bdcc4")
-    assert not gameplay(0x89DE00, "g_gfx_89de00") and len(NOPLAY) == 30 + 1 + 1 + 64
+    assert not gameplay(0x8C827C, "g_hud_menu_8c81cc+0xb0") and not gameplay(0x8C8278, "g_hud_menu_8c81cc+0xac") and gameplay(0x8C8280, "g_hud_menu_8c81cc+0xb4")
+    assert not gameplay(0x8BE838, "g_weapon_ai_8be800+0x38") and not gameplay(0x8BE834, "g_weapon_ai_8be800+0x34") and gameplay(0x8BDCC4, "g_weapon_ai_8bdcc4")
+    assert not gameplay(0x89DE00, "g_gfx_89de00") and len(NOPLAY) == 5692          # 96 (FPS8) + 5660 (FJ1) - 64 (FJ1 voice tables hold the FPS8 entry words)
+    # FJ1: one new word per group is info, and the planted gameplay neighbour of each group still fails (agents/fj1_w17/notes.md)
+    fj1 = [((0x6605A8, "g_vehicle_render_6605a8"), (0x6614EC, "g_vehicle_render_6614ec")),        # tyre marks: .lift of record 0 stays gameplay
+           ((0x8C8278, "g_hud_menu_8c81cc+0xac"), (0x8C8274, "g_hud_menu_8c81cc+0xa8")),          # menu .state / .item_id
+           ((0x6AAF74, "g_weapon_6aaf74"), (0x6AAF78, "g_weapon_6aaf74+0x4")),                    # sound tick counter / next word
+           ((0x8BD7E8, "g_weapon_ai_8bd7c0+0x28"), (0x8BDCC4, "g_weapon_ai_8bdcc4")),            # voice table 0 / word after it
+           ((0x6C50D0, "g_particles_6c50d0"), (0x6C5124, "g_particles_6c5124")),                  # emitter vec2 / emitter block
+           ((0x751B4C, "g_effects_update_751b40+0xc"), (0x7519E4, "g_particles_7519e4")),         # trail active[5] / .batch
+           ((0x75984C, "g_particles_7597cc+0x80"), (0x759850, "g_particles_7597cc+0x84")),        # batch 3 +0xc / +0x10
+           ((0x843F68, "g_trail_particle_843f0c+0x5c"), (0x843F0C, "g_trail_particle_843f0c"))]   # triangle gap / triangle 0 edge normal (physics reads it)
+    for (va, sym), (pva, psym) in fj1:
+        assert not gameplay(va, sym) and gameplay(pva, psym), (hex(va), hex(pva))
     m = ROW.match("  008b1038 player_car+0x958                              12   40 3f800000 3f800001 writes 30 maxulp 1")
     assert m and m.group(2) == "player_car+0x958" and m.group(8) == "1"
     assert hist([(5, 1), (6, 2), (6, 2), (6, 1), (7, 3)]) == {2: 2, 1: 1}

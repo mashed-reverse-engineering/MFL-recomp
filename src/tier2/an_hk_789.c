@@ -27,6 +27,7 @@
 /*004d1f70*/ extern void *CameraSync(void *camera);      /* RW: rebuilds a camera's view matrix, frustum planes and bound box from its frame LTM */
 extern void mfl_training_hold(int cars);      /* cl_training_mode_update.c */
 extern void mfl_arctic_snow_replay(void);      /* tier1/course_arctic_cb3.c: the snow draws of the render that followed the last step */
+extern void mfl_cup_scene_replay(void);      /* an_hk_586.c: the phase 7 cup scene draws of that render */
 /*007ef7d8*/ extern int g_camera_7ef7d8;      /* the game-time counter (+50 per step; app_frame_wait adds the frame's steps up front) */
 
 /* MFL_FIX_FIXED_STEP: the input record of each simulation step.  The pads are polled once per frame (controller_poll_player: previous <-
@@ -79,7 +80,10 @@ void mfl_race_steps_run(void)
   g_camera_7ef7d8 -= (steps - 1) * RACE_START_CHUNK_TICKS;      /* each step sees its own game time (race_set_phase stamps, race time, camera), as at one step per frame */
   for (step = 0; step < steps; step++) {
     if (step != 0) g_camera_7ef7d8 += RACE_START_CHUNK_TICKS;
-    if (step != 0) mfl_arctic_snow_replay();      /* at one step per frame a render (its random draws) sits between two steps */
+    if (step != 0) {      /* at one step per frame a render (its random draws) sits between two steps */
+      mfl_arctic_snow_replay();
+      mfl_cup_scene_replay();
+    }
     if (step != 0 || first) {
       for (p = 0; p < INPUT_PLAYERS; p++) {
         if (!polled[p]) continue;
