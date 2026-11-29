@@ -54,6 +54,7 @@ def compute():
                 cl_names.append(e); cl["functions"] += 1; cl["bytes"] += by_name.get(e, 0)
     pub = {"tier2_files": 0, "tier2_functions": 0, "cluster_files": 0, "cluster_functions": 0, "tier1_files": 0, "tier1_functions": 0, "automatch_files": 0, "automatch_functions": 0}     # published sources (public repo: src/tier1, src/automatch, src/tier2, src/clusters)
     vaof = lambda n: va_of.get(n, n)                                        # function name -> VA (unresolved names stay as they are)
+    lednames = {r["name"] for r in csv.DictReader(open(p_led))} if p_led else set()      # the ledger lists only functions with an original address
     names = {"hand": set(), "tier1": set(), "automatch": set(), "tier2": set(), "cluster": set()}                   # function names per kind, to count a function once
     for l in open(os.path.join(G, "src", "manifest.txt")):
         q = l.split()
@@ -68,7 +69,7 @@ def compute():
                 if x == "{":
                     m = re.search(r"(\w+)\(", next((y for y in reversed(t[:i]) if "(" in y and not y[:1].isspace()), ""))
                     v = vaof(m.group(1) if m else f[:-2])
-                    if re.fullmatch(r"[0-9a-f]{8}", v): names[k].add(v)      # no address = no original function (static helper or our own code)
+                    if re.fullmatch(r"[0-9a-f]{8}", v) or v in lednames: names[k].add(v)      # not in the ledger and no address = no original function (static helper or our own code)
     for sub, k in (("tier2", "tier2"), ("clusters", "cluster")):
         d = next((x for x in (os.path.join(G, "src", sub), os.path.join(G, "src", "automatch_near" if sub == "tier2" else "clusters")) if os.path.isdir(x)), None)
         fs = [f for f in os.listdir(d) if re.match(r"(an|cl)_.*\.c$", f)] if d else []

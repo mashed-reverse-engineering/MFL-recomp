@@ -62,11 +62,11 @@
   "hand_functions": 381,
   "library_functions": 1760,
   "tier1_files": 1935,
-  "tier1_functions": 921,
+  "tier1_functions": 1342,
   "tier2_files": 1492,
   "tier2_functions": 720,
-  "unique_all_kinds": 4374,
-  "unique_functions": 2614
+  "unique_all_kinds": 4795,
+  "unique_functions": 3035
  },
  "replaced_in_pipeline": {
   "agent": {
