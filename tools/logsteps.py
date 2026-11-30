@@ -5,7 +5,7 @@ failing step with its failing lines, and the standalone link retry count (link2/
 logsteps.py --selftest: checks the parser on a synthetic log."""
 import os, re, sys, time
 
-STEP = re.compile(r"^=== \[(\d\d):(\d\d)\] step (\d+)/(\d+): (.*)")
+STEP = re.compile(r"^=== \[(\d\d):(\d\d)(?::\d\d)?\] step (\d+)/(\d+): (.*)")      # GS1 W17: gate.sh stamps HH:MM:SS; HH:MM logs still parse
 FAILED = re.compile(r"^GATE FAILED at step (\d+)")
 BAD = re.compile(r"FAIL|fail|not reached|crash|timed out|INVALID|Killed|GROWN|DIFF|FLIP|mismatch|above the control|no result|error|cannot|too high", re.I)
 NOT_BAD = re.compile(r" 0 errors|DELTA mismatch: rerun|^GATE FAILED|^  next:")
@@ -95,6 +95,8 @@ GATE FAILED at step 3 (crash-only 15 courses), exit 1; logs in /x
     assert bad_lines(["noise fail"] + ca) == ["FAIL declcheck: x.c"]
     r = parse(["=== [10:00] step 1/1: x\n", "GATE tier1 PASSED (1 steps)\n"], 10 * 60 + 5)
     assert r["failed_step"] is None and r["steps"][0][3] == 5 and "PASSED" in r["verdict"]
+    r = parse(["=== [10:00:07] step 1/1: x\n", "GATE full PASSED (1 steps)\n", "=== [10:05:09] gate end: 302 s total\n"], 10 * 60 + 5)
+    assert r["steps"][0][3] == 5 and r["verdict"] == "GATE full PASSED (1 steps)" and bad_lines(r["steps"][0][4]) == []
     print("SELFTEST PASS")
     return 0
 

@@ -145,7 +145,7 @@ i=0; for p in "${PLAN[@]}"; do i=$((i+1)); IFS='|' read -r l m c <<< "$p"; echo 
 WIP=$(git -C $R status --porcelain --untracked-files=all -- recomp); [ -n "$WIP" ] && { echo "src/ has uncommitted / untracked files (lane WIP belongs in agents/<lane>/ or a scratch dir, linked via T2_SHADOW_DIR / --src); not starting:"; echo "$WIP"; exit 2; }      # window 4: a stray WIP file cost a 25-min check_all (cheatgrep)
 L=$(cut -d' ' -f1 /proc/loadavg | cut -d. -f1); [ $L -gt ${LOADMAX:-6} ] && { echo "load $L too high (LOADMAX ${LOADMAX:-6}), not starting"; exit 1; }
 mkdir -p $D; $T/provenance.sh $D; $T/tree_hash.sh > $D/tree.txt; git -C $R rev-parse HEAD > $D/head.txt; exec > >(tee -a $D/gate.log) 2>&1; echo "$TOLINE"; [ $NF != - ] && printf "%s\n" "${NAMES[@]}" > $NF; CHILD=; LPID=; trap '[ -n "$CHILD" ] && kill -TERM $CHILD 2>/dev/null; echo "gate interrupted"; exit 130' INT TERM
-trap '[ -n "$LPID" ] && kill -TERM $LPID 2>/dev/null' EXIT      # a background link (PARLINK) never outlives the gate (timeout relays the TERM to its process group)
+GT0=$(date +%s); trap '[ -n "$LPID" ] && kill -TERM $LPID 2>/dev/null; echo "=== [$(date +%H:%M:%S)] gate end: $(( $(date +%s) - GT0 )) s total"' EXIT      # a background link (PARLINK) never outlives the gate (timeout relays the TERM to its process group); GS1 W17: end line with the total (every exit after this line)
 # W10 tree guard (agent_rules 17): HEAD + every tracked path outside output/ (the gate itself rewrites ledgers there) must not change while the gate runs.
 # Checked after every step; a change prints TREE CHANGED once; kind full then ends with GATE FAILED (publish.sh needs the start tree), the other kinds only warn.
 treesig() { echo "$(git -C $R rev-parse HEAD) $(git -C $R ls-tree $($T/tree_hash.sh) | grep -v $'\toutput$' | sha1sum | cut -c1-12)"; }
@@ -273,7 +273,7 @@ if [ -n "$PARLINK" ]; then      # the link beside check_all (both need ~5 min); 
 fi
 i=0
 for p in "${PLAN[@]}"; do i=$((i+1)); IFS='|' read -r l m c <<< "$p"
-  echo "=== [$(date +%H:%M)] step $i/${#PLAN[@]}: $l"
+  echo "=== [$(date +%H:%M:%S)] step $i/${#PLAN[@]}: $l"      # GS1 W17: seconds (tools/logsteps.py reads both forms)
   timeout -k 10 $(lscale $(awk "BEGIN{print int(${STEP_TIMEOUT:-$(awk "BEGIN{print 3*$m+5}")}*60)}")) bash -c "$c" & CHILD=$!; wait $CHILD; rc=$?; CHILD=      # W13 C4: loadscale.sh (cap 3, was 2 here)
   [ $rc = 0 ] || { [ "$l" = check_all ] && { echo "check_all failing check (last 12 log lines; the failing check prints its own name and reason last):"; grep -v "^===" $D/gate.log | tail -12; }; echo "GATE FAILED at step $i ($l), exit $rc; logs in $D"; echo "  next: groupsearch only on the failing course (wine-run/percourse.sh / groupsearch.py)"; exit 1; }
   [ -z "$TCH" ] && [ "$(treesig)" != "$SIG0" ] && { TCH="after step $i ($l): start $SIG0, now $(treesig)"; echo "TREE CHANGED $TCH (a commit or a tracked edit outside output/ during the gate)"; git -C $R status --porcelain --untracked-files=no -- . ':!output' | head -5; }

@@ -77,7 +77,7 @@ case $K in
     python3 -I $T/colorcheck.py $O/scen 1000 '*_sa_sw_*/out_ours/race_start.png' || rc=1; exit $rc;;
   training)
     scenlinks; rc=0; JR=${TT_ROWS-0 2 3}; CR=${TT_CRASHONLY-5}
-    for r in $JR $CR; do while [ $(jobs -rp | wc -l) -ge ${TT_P:-2} ]; do wait -n; done
+    for r in $CR $JR; do while [ $(jobs -rp | wc -l) -ge ${TT_P:-2} ]; do wait -n; done      # GS1 W17: crash-only rows first (lesson 5, fixed TT_CRASH_SECS = the longest job)
       case " $CR " in *" $r "*) $S $A SCEN_TAG=tt$r SCEN_ROW=$r SCEN_SECS=${TT_CRASH_SECS:-200} SCEN_IMGTHRESH=off training_tt > $O/tt$r.log 2>&1 &;;
                       *) one tt$r SCEN_ROW=$r SCEN_SECS=${TT_SECS:-600} RUN_TIMEOUT=$(( ${TT_SECS:-600} + 300 )) SCEN_IMGTHRESH=off training_tt &;; esac; done; wait
     for r in $CR; do l=$(grep -h "^ours:" $O/tt$r.log); echo "training row $r (crash-only): ${l:-no ours: line ($(tail -1 $O/tt$r.log))}"
