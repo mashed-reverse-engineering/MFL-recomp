@@ -22,7 +22,16 @@ stay > 120 ticks in phase 7 with the cup scene on (g_cup_scene_64cbdc = 1), leav
 e7: prints TK7 for fpsgrid.sh t2r from fg_t1 (same script up to the round end).
 RNG PROBE (lane FPS21 W17): with SA_EXE / SA_DELTA set and runs recorded with SH_END past freeze.c's sh_rng_probe, every test (also
 `fpsjudge.py <runs> probe`) prints the first g_tick_number (from the race start on, both rounds) where the RpRandom fingerprint differs, for the
-frame start probe (after the frame's steps, before its render) and the frame end probe (after the render), with the race phase of each side."""
+frame start probe (after the frame's steps, before its render) and the frame end probe (after the render), with the race phase of each side.
+WINDOW KINDS (lane R3 W17, plan_repair_2026-11-29_v2 R3; report only, the default windows and their verdicts are unchanged): an optional third
+argument `fpsjudge.py <runs> <test> race|r2|p7` picks the compared window: race (default; t2r defaults to r2) = race start .. last record before
+phase 7; r2 = round 2 (win2.bin); p7 = the round-1 phase-7 stay (win_p7.bin: first record with phase >= 7 .. last phase-7 record, i.e. up to the
+step after the phase-7 tkey press that leaves the standings).  Same three classes and the same structural checks; reports <test>_<kind>.cmp.txt.
+Every verdict line names its window and the steps each run made inside it.  Extra report lines: ALIGN = compared frames whose race phase differs
+and frames whose racef differs (two numbers; statecmp prints only their union), cross-checked against statecmp's union count; FIRST DIFF = the
+first divergent compared frame with its g_tick_number, both phases and its rows by class; STEPS = steps per Present per race phase, whole run
+(the structural checks still use phase 6 only).  FPSJ_OUT=<dir>: reports and window files go there instead of <runs> / <run> (re-judges of
+another lane's saved runs leave its files untouched)."""
 import io, os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import statecmp
@@ -134,9 +143,19 @@ def one_step(path):
     return set(h) == {1} and h[1] >= 100, h
 
 
-def window(path, r2=False):
-    """<run>/win.bin: the records from the g_tick_number reset to the last one before phase 7, the first one as a full image (r2: win2.bin, round 2)"""
-    out = os.path.join(os.path.dirname(path), "win2.bin" if r2 else "win.bin")
+WINS = dict(race="win.bin", r2="win2.bin", p7="win_p7.bin")
+
+
+def outdir(d):
+    """FPSJ_OUT (R3 W17) or d"""
+    return os.environ.get("FPSJ_OUT") or d
+
+
+def window(path, r2=False, kind=None):
+    """<run>/win.bin: the records from the g_tick_number reset to the last one before phase 7, the first one as a full image (r2: win2.bin, round 2;
+    kind p7: win_p7.bin, the round-1 phase-7 stay).  With FPSJ_OUT the file is <FPSJ_OUT>/<run name>.<win file>"""
+    kind = kind or ("r2" if r2 else "race")
+    out = os.path.join(os.environ["FPSJ_OUT"], os.path.basename(os.path.dirname(path)) + "." + WINS[kind]) if os.environ.get("FPSJ_OUT") else os.path.join(os.path.dirname(path), WINS[kind])
     ticks, phases, mem = [], [], None
     for h, regs, pages in statecmp.records(path):
         if mem is None:
@@ -147,7 +166,9 @@ def window(path, r2=False):
     s = next((i for i in range(1, len(ticks)) if ticks[i] < ticks[i - 1]), 0)
     mem = bytearray(len(mem))
     e = next((i for i in range(s, len(ticks)) if phases[i] >= 7), len(ticks))
-    if r2:      # round 2: after the round-1 phase >= 7 stay up to the next one (ticks run on: scen_flags 4096)
+    if kind == "p7":        # R3: round-1 phase-7 stay (the standings / cup scene up to the step after the tkey press that leaves it)
+        s, e = e, next((i for i in range(e, len(ticks)) if phases[i] != 7), len(ticks))
+    if kind == "r2":      # round 2: after the round-1 phase >= 7 stay up to the next one (ticks run on: scen_flags 4096)
         s = next((i for i in range(e, len(ticks)) if phases[i] < 7), len(ticks))
         e = next((i for i in range(s, len(ticks)) if phases[i] >= 7), len(ticks))
     with open(out, "wb") as f:
@@ -168,10 +189,49 @@ def window(path, r2=False):
     return out
 
 
-def compare(a, b, rep, tick=True, clock=(), hard_only=False, r2=False):
+def pairs(fa, fb, tick=True):
+    """[(g_tick_number, phase A, phase B, racef A, racef B)] per compared frame, paired exactly like statecmp.compare (by g_tick_number, else by index)"""
+    out, gs, mem = [], (statecmp.records(fa), statecmp.records(fb)), [None, None]
+    def rd(s, r):
+        h, _, pg = r
+        if mem[s] is None:
+            mem[s] = bytearray(statecmp.PAGE * len(pg))
+        for i, d in pg.items():
+            mem[s][i * statecmp.PAGE:(i + 1) * statecmp.PAGE] = d
+        return h
+    tk = lambda s: struct.unpack_from("<I", mem[s], TICK - base)[0]
+    while True:
+        try:
+            ra, rb = next(gs[0]), next(gs[1])
+        except StopIteration:
+            break
+        ha, hb = rd(0, ra), rd(1, rb)
+        base = ha["base"]
+        if tick:
+            try:
+                while tk(0) != tk(1):
+                    s = 0 if tk(0) < tk(1) else 1
+                    h = rd(s, next(gs[s]))
+                    ha, hb = (h, hb) if s == 0 else (ha, h)
+            except StopIteration:
+                break
+        out.append((tk(0), ha["phase"], hb["phase"], ha["racef"], hb["racef"]))
+    return out
+
+
+def phist(st):
+    """{phase: {steps: Presents}} (R3: every phase, not phase 6 only)"""
+    h = {}
+    for ph, s in st:
+        h.setdefault(ph, {}); h[ph][s] = h[ph].get(s, 0) + 1
+    return dict(sorted(h.items()))
+
+
+def compare(a, b, rep, tick=True, clock=(), hard_only=False, r2=False, kind=None):
     buf = io.StringIO()
+    kind = (kind or ("r2" if r2 else "race")) if tick else "whole run"
     if tick:
-        a, b = window(a, r2), window(b, r2)
+        a, b = window(a, r2, kind), window(b, r2, kind)
     statecmp.compare(a, b, out=buf, show=100000, ftol="0", tick="%x" % TICK if tick else None, **LISTS)
     t = buf.getvalue(); open(rep, "w").write(t)
     rows = [m for m in map(ROW.match, t.splitlines()) if m]
@@ -185,8 +245,20 @@ def compare(a, b, rep, tick=True, clock=(), hard_only=False, r2=False):
     if not hard_only:
         open(urep, "w").write("".join(m.group(0) + "\n" for m in unc))
     v = re.search(r"^VERDICT: (\S+)", t, re.M); n = re.search(r"^compared (\d+) frames", t, re.M)
+    # R3 report only: window steps, phase / racef mismatches as two numbers, the first divergent frame's tick and rows
+    pr = pairs(a, b, tick)
+    mu = re.search(r"^compared \d+ frames .*, (\d+) frames with a different phase/racef", t, re.M)
+    fd = re.search(r"^first divergent frame (\d+) ", t, re.M)
+    cof = {va: k for k in by for va in (int(m.group(1), 16) for m in by[k])}
+    f = int(fd.group(1)) if fd else None
+    g = min((int(m.group(3)) for m in by["gameplay"]), default=None)        # first compared frame where a gameplay word differs
     return dict(verdict=v.group(1) if v else "NONE", frames=int(n.group(1)) if n else 0, gp=by["gameplay"], info=by["info"], clk=by["clock"], unc=unc,
-                usym=per_symbol(unc), urep=urep, words=set(words), rep=rep)
+                usym=per_symbol(unc), urep=urep, words=set(words), rep=rep, kind=kind,
+                wsteps=(sum(s for _, s in steps(a)), sum(s for _, s in steps(b))),
+                phmis=sum(1 for x in pr if x[1] != x[2]), rfmis=sum(1 for x in pr if x[3] != x[4]),
+                bothmis=sum(1 for x in pr if (x[1], x[3]) != (x[2], x[4])), scmis=int(mu.group(1)) if mu else 0, npairs=len(pr),
+                first=(f, pr[f] if f is not None and f < len(pr) else None, [(m.group(1), m.group(2), cof[int(m.group(1), 16)]) for m in rows if int(m.group(3)) == f]),
+                gfirst=(g, pr[g] if g is not None and g < len(pr) else None, [(m.group(1), m.group(2)) for m in by["gameplay"] if int(m.group(3)) == g]))
 
 
 def per_symbol(ms):
@@ -206,7 +278,16 @@ def verdict(ok, c):
 
 
 def show(tag, word, c, extra):
-    print("%s %s: %s; race window %d Presents, VERDICT %s, gameplay words %d, unclassified words %d, clock words %d, info words %d (%s)" % (tag, word, extra, c["frames"], c["verdict"], len(c["gp"]), len(c["unc"]), len(c["clk"]), len(c["info"]), c["rep"]))
+    print("%s %s: %s; %s window %d Presents (steps in the window: control %d, other %d), VERDICT %s, gameplay words %d, unclassified words %d, clock words %d, info words %d (%s)" % (tag, word, extra, c["kind"], c["frames"], c["wsteps"][0], c["wsteps"][1], c["verdict"], len(c["gp"]), len(c["unc"]), len(c["clk"]), len(c["info"]), c["rep"]))
+    print("  ALIGN %s window: %d compared frames, phase mismatches %d, racef mismatches %d (union %d; statecmp union %d%s)" % (c["kind"], c["npairs"], c["phmis"], c["rfmis"], c["bothmis"], c["scmis"],
+          "" if (c["bothmis"], c["npairs"]) == (c["scmis"], c["frames"]) else ": ALIGN CHECK MISMATCH, pairing differs from statecmp"))
+    f, p, rows = c["first"]
+    if f is not None:
+        print("  FIRST DIFF %s window: frame %d, g_tick_number %s, phase A %s B %s, racef A %s B %s, %d rows start there: %s" % (c["kind"], f, p and p[0], p and p[1], p and p[2], p and p[3], p and p[4], len(rows),
+              ", ".join("%s %s %s" % r for r in rows[:8])))
+    g, p, rows = c["gfirst"]
+    if g is not None:
+        print("  FIRST GAMEPLAY %s window: frame %d, g_tick_number %s, phase A %s B %s, %d gameplay rows start there: %s" % (c["kind"], g, p and p[0], p and p[1], p and p[2], len(rows), ", ".join("%s %s" % r for r in rows[:8])))
     if c["unc"]:
         print("  UNCLASSIFIED %d words in %d symbols (rows: %s), largest first: %s" % (len(c["unc"]), len(c["usym"]), c["urep"], ", ".join("%s %d" % x for x in c["usym"][:20])))
     for m in c["gp"][:12]:
@@ -301,7 +382,7 @@ def probe_report(a, b):
               % (what, len(com), len(bad), t, A[t][1], B[t][1], A[t][0], B[t][0], ok[-1] if ok else None, A[ok[-1]][1] if ok else None))
 
 
-def judge(runs, test):
+def judge(runs, test, kind=None):
     bin_ = lambda tag: os.path.join(runs, tag, "statehash.bin")
     if test == "e7":      # TK7 = ~5 s into the round-1 standings, odd (the 1/30 s run presents odd ticks in phase 7)
         p = ph7(bin_("fg_t1")) if os.path.exists(bin_("fg_t1")) else None
@@ -317,9 +398,11 @@ def judge(runs, test):
         probe_report(bin_(a), bin_(b)); return 0
     sa, sb = steps(bin_(a)), steps(bin_(b))
     ha, hb = hist(sa), hist(sb)
+    print("STEPS per Present per race phase (whole run; report only): %s %s, %s %s" % (a, phist(sa), b, phist(sb)))
+    od = outdir(runs); sfx = "_" + kind if kind else ""
     ok_a = set(ha) <= {1}
     if test == "t1":
-        c = compare(bin_(a), bin_(b), os.path.join(runs, "t1.cmp.txt"), tick=False)
+        c = compare(bin_(a), bin_(b), os.path.join(od, "t1.cmp.txt"), tick=False)
         tk = "TKEY t0" in open(os.path.join(runs, a, "trace.raw"), errors="replace").read()
         ok = c["verdict"] == "IDENTICAL" and ok_a and set(hb) <= {1} and tk and c["frames"] >= 100
         word, code = verdict(ok, c)
@@ -344,9 +427,9 @@ def judge(runs, test):
             return 1
         cnote = "clock control race-window steps fg_t1a %s fg_t3c %s" % (w1, w3)
     if test != "t3c" and cnote.startswith("clock control race"):
-        clock = compare(bin_("fg_t1a"), bin_("fg_t3c"), os.path.join(runs, "clock.cmp.txt"), hard_only=True)["words"]
+        clock = compare(bin_("fg_t1a"), bin_("fg_t3c"), os.path.join(od, "clock.cmp.txt"), hard_only=True)["words"]
         cnote = "%s, %d words" % (cnote, len(clock))
-    c = compare(bin_(a), bin_(b), os.path.join(runs, test + ".cmp.txt"), clock=clock, hard_only=test == "t3c", r2=test == "t2r")
+    c = compare(bin_(a), bin_(b), os.path.join(od, test + sfx + ".cmp.txt"), clock=clock, hard_only=test == "t3c", r2=test == "t2r", kind=kind)
     ok = not c["gp"] and c["verdict"] != "UNJUDGED" and c["frames"] >= 100 and ok_a and want(hb)
     extra = "phase-6 steps per Present control %s, %s %s; %s" % (ha, b, hb, "t3c = the clock control: only car / vehicle / aibot words fail; " + cnote if test == "t3c" else cnote)
     if test == "t2r":      # fs14 proof: > 2 s of cup scene in both runs, both leave phase 7, one tick parity at 1/30 s (a press both grids see)
@@ -358,7 +441,7 @@ def judge(runs, test):
         tap_ok = bool(ta) and set(ta) == {1} and bool(tb) and 0 in tb
         extra += "; taps (steps of the tap frame) 1/60 %s, 1/120 %s" % (ta, tb)
         if os.path.exists(bin_("fg_t1")):
-            d = compare(bin_("fg_t1"), bin_(a), os.path.join(runs, "t3i_input.cmp.txt"), hard_only=True)
+            d = compare(bin_("fg_t1"), bin_(a), os.path.join(od, "t3i_input.cmp.txt"), hard_only=True)
             tap_ok = tap_ok and d["verdict"] == "DIVERGENT"
             extra += "; fg_t1 vs fg_t1i %s (must be DIVERGENT: the taps reached the game)" % d["verdict"]
         else:
@@ -435,12 +518,40 @@ def selftest():
         return struct.pack("<10I", 0x31464853, 0, ph, 0, 2, 0, 0, 0, base, 0) + struct.pack("<I", 0) + bytes(pg) + struct.pack("<I", 1) + bytes(pr)
     open(p, "wb").write(prec(3, 9, (7, 9, 3, 7, 8, 3)) + prec(5, 0, (1, 0, 5, 7, 9, 3)) + prec(6, 1, (2, 1, 6, 1, 0, 5)))
     assert probes(p, base + 0x1100) == ({0: (1, 5), 1: (2, 6)}, {0: (1, 5)})
+    # R3 W17 (plan_repair_2026-11-29_v2 R3): p7 window bounds, per-phase steps, ALIGN as two numbers, FIRST DIFF tick; negatives 1 and 2
+    open(p, "wb").write(rec(5, 9, [(0, 1)]) + rec(5, 0, [(0, 2)]) + rec(6, 1, [(0, 3)]) + rec(7, 2, [(0, 4)]) + rec(7, 3, [(0, 5)]) + rec(5, 4, [(0, 6)]) + rec(6, 5, [(0, 7)]) + rec(7, 6, [(0, 8)]))
+    w = list(statecmp.records(window(p, kind="p7")))        # p7 = the round-1 phase-7 stay only
+    assert [h["phase"] for h, _, _ in w] == [7, 7] and w[0][2][0][0] == 4 and os.path.exists(os.path.join(d, "win_p7.bin"))
+    assert [h["phase"] for h, _, _ in statecmp.records(window(p, r2=True))] == [5, 6] == [h["phase"] for h, _, _ in statecmp.records(window(p, kind="r2"))]
+    assert phist([(5, 1), (6, 2), (6, 2), (7, 0), (7, 1), (8, 3)]) == {5: {1: 1}, 6: {2: 2}, 7: {0: 1, 1: 1}, 8: {3: 1}}
+    carva = 0x8B06E0 + 0x40; cp = (carva - base) // statecmp.PAGE           # a car word (DENY_RANGES): gameplay whatever its name
+    assert car(carva)
+    def crec(ph, tick, cv=None, full=False, rf=0):
+        pg = bytearray(4096); struct.pack_into("<I", pg, TICK - base, tick); pgs = [(0, bytes(pg))]
+        if full or cv is not None:
+            cpg = bytearray(4096); struct.pack_into("<I", cpg, (carva - base) % statecmp.PAGE, cv or 0); pgs.append((cp, bytes(cpg)))
+        if full:
+            pgs += [(i, bytes(4096)) for i in range(1, cp)]
+        return struct.pack("<10I", 0x31464853, 0, ph, rf, len(pgs), 0, 0, 0, base, 0) + b"".join(struct.pack("<I", i) + x for i, x in pgs)
+    def crun(tag, p7car=None, shift=False):
+        os.makedirs(os.path.join(d, tag), exist_ok=True); q = os.path.join(d, tag, "statehash.bin")
+        open(q, "wb").write(crec(5, 9, 0, True) + crec(5, 0) + b"".join(crec(5 if shift and t == 60 else 6, t, rf=1 if shift and t == 61 else 0) for t in range(1, 121))
+                            + b"".join(crec(7, t, p7car if t == 121 else None) for t in range(121, 131)) + crec(8, 131))
+        return q
+    qa, qb, qc = crun("A"), crun("B", p7car=1), crun("C", shift=True)
+    r7, rr = compare(qa, qb, os.path.join(d, "p7.cmp.txt"), kind="p7"), compare(qa, qb, os.path.join(d, "race.cmp.txt"))
+    assert verdict(True, r7)[0] == "FAIL" and [m.group(1) for m in r7["gp"]] == ["%08x" % carva] and r7["kind"] == "p7" and r7["frames"] == 10   # neg 1: FAIL in p7
+    assert r7["gfirst"][:2] == (0, r7["first"][1]) and rr["gfirst"][0] is None and r7["first"][0] == 0 and r7["first"][1][:3] == (121, 7, 7) and r7["first"][2] == [("%08x" % carva, r7["gp"][0].group(2), "gameplay")]
+    assert verdict(True, rr) == ("PASS", 0) and rr["kind"] == "race" and rr["frames"] == 121 and rr["wsteps"] == (120, 120) and rr["first"][0] is None   # ... PASS in race
+    assert (rr["phmis"], rr["rfmis"], rr["scmis"]) == (0, 0, 0) and (r7["phmis"], r7["rfmis"]) == (0, 0)
+    rc = compare(qa, qc, os.path.join(d, "shift.cmp.txt"))      # neg 2: one Present with phase 5 for 6 (tick 60), one with racef 1 (tick 61)
+    assert (rc["phmis"], rc["rfmis"], rc["bothmis"], rc["scmis"], rc["npairs"]) == (1, 1, 2, 2, rc["frames"]) and verdict(True, rc) == ("PASS", 0), rc
     print("fpsjudge selftest OK")
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--selftest"]:
         selftest(); sys.exit(0)
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] and (sys.argv[3] not in WINS or sys.argv[2] in ("t1", "e7", "probe")):
         sys.exit(__doc__)
-    sys.exit(judge(sys.argv[1], sys.argv[2]))
+    sys.exit(judge(sys.argv[1], sys.argv[2], sys.argv[3] if sys.argv[3:] else None))
